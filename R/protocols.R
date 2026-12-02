@@ -199,19 +199,25 @@ protocol_body <- function(info, history = character()) {
     "<h3>Labware</h3>", tbl(info$labware, c("Slot", "Labware", "Label")),
     "<h3>Modules</h3>", tbl(info$modules, c("Slot", "Module")),
     "<h3>Runtime parameters</h3>", tbl(ptab, names(ptab)),
-    "<h3>Versions</h3>", history_marker, paste(history, collapse = "")
+    versions_heading, paste(history, collapse = "")
   )
 }
 
-history_marker <- "<!-- elmflex-versions -->"
+# eLabFTW strips HTML comments and attributes from bodies, so sections are
+# found by their visible headings.
+versions_heading <- "<h3>Versions</h3>"
 
-body_history <- function(body) {
+# Paragraphs after a heading, up to the next heading.
+section_paragraphs <- function(body, heading) {
   body <- body %||% ""
-  if (!grepl(history_marker, body, fixed = TRUE)) return(character())
-  rest <- strsplit(body, history_marker, fixed = TRUE)[[1]][2]
-  if (is.na(rest) || !nzchar(rest)) return(character())
-  paste0("<p>", strsplit(sub("^<p>", "", rest), "<p>", fixed = TRUE)[[1]])
+  at <- regexpr(heading, body, fixed = TRUE)
+  if (at < 0) return(character())
+  rest <- substring(body, at + nchar(heading))
+  rest <- sub("<h[1-6][ >].*$", "", rest)
+  regmatches(rest, gregexpr("<p>.*?</p>", rest, perl = TRUE))[[1]]
 }
+
+body_history <- function(body) section_paragraphs(body, versions_heading)
 
 protocol_fields <- function(info, version) {
   list(
@@ -290,7 +296,7 @@ protocol_sync <- function(cfg, dir = cfg$protocols_dir, equipment_id = NULL) {
                              drop = is_param_field)
       elab_patch_item(cfg, id, list(title = info$name, metadata = md,
                                     body = protocol_body(info, c(body_history(it$body), line))))
-      ups <- Filter(function(u) identical(u$real_name, row$name), elab_uploads(cfg, "items", id))
+      ups <- Filter(function(u) identical(u$real_name, row$name), elab_uploads(cfg, "items", id, current = TRUE))
       if (length(ups)) {
         elab_replace_upload(cfg, "items", id, ups[[1]]$id, row$file, sprintf("Flex protocol, version %d", version))
       } else {
@@ -324,9 +330,8 @@ protocol_sync <- function(cfg, dir = cfg$protocols_dir, equipment_id = NULL) {
 protocol_template_sync <- function(cfg, item_id, info, equipment_id = NULL) {
   title <- paste0("Flex: ", info$name)
   link_field <- "Flex protocol item"
-  mine <- Filter(function(t) {
-    identical(as.character(extra_fields(t$metadata)[[link_field]] %||% ""), as.character(item_id))
-  }, elab_templates(cfg))
+  tid <- protocol_template_id(cfg, item_id)
+  mine <- if (is.na(tid)) list() else list(elab_template(cfg, tid))
   body <- paste0(
     "<h2>", html_escape(info$name), " on the Opentrons Flex</h2>",
     "<ol><li>Link the sample Resources (they go into the sample sheet; a <code>Well</code> field places them).</li>",

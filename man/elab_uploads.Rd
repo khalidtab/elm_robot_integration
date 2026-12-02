@@ -6,7 +6,7 @@
 \alias{elab_replace_upload}
 \title{List and add attachments of any entity}
 \usage{
-elab_uploads(cfg, type, id)
+elab_uploads(cfg, type, id, current = FALSE)
 
 elab_upload_to(cfg, type, id, path, comment = "")
 
@@ -18,6 +18,9 @@ elab_replace_upload(cfg, type, id, upload_id, path, comment = "")
 \item{type}{`"experiments"`, `"items"` or `"experiments_templates"`.}
 
 \item{id}{Entity id.}
+
+\item{current}{Only the current version of each file. A replaced file
+stays in the list; its `latest_upload_id` points to the replacement.}
 
 \item{path}{Local file.}
 

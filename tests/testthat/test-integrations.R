@@ -52,6 +52,7 @@ test_that("a protocol in the App folder becomes a Resource with parameter fields
   expect_match(it$body, "flex_1channel_1000")
   expect_match(it$body, "Version 1 imported")
   expect_equal(w$item_uploads[[as.character(it$id)]][[1]]$real_name, "serum.py")
+  expect_false(grepl("<!--", it$body, fixed = TRUE))
 
   tpl <- w$templates[[1]]
   expect_equal(tpl$title, "Flex: Serum transfer")
@@ -69,10 +70,25 @@ test_that("a protocol in the App folder becomes a Resource with parameter fields
   it <- protocol_item(w)
   expect_equal(extra_fields(it$metadata)[["Version"]], "2")
   expect_match(it$body, "Version 1 imported.*Version 2 imported")
-  expect_length(w$item_uploads[[as.character(it$id)]], 1)
-  expect_equal(w$item_uploads[[as.character(it$id)]][[1]]$text[2], "# v2")
-  expect_equal(w$archived[[1]]$text[2], "# v1")
+  ups <- w$item_uploads[[as.character(it$id)]]
+  expect_length(ups, 2) # eLabFTW keeps the replaced file
+  expect_equal(current_uploads(ups)[[1]]$text[2], "# v2")
+  expect_equal(ups[[1]]$text[2], "# v1")
   expect_length(w$templates, 1)
+
+  # a third version still keeps the whole history and replaces the current file
+  writeLines("metadata = {'protocolName': 'Serum transfer'}\n# v3", file.path(dir, "key-1", "src", "serum.py"))
+  protocol_sync(cfg)
+  it <- protocol_item(w)
+  expect_match(it$body, "Version 1 imported.*Version 2 imported.*Version 3 imported")
+  ups <- w$item_uploads[[as.character(it$id)]]
+  expect_length(current_uploads(ups), 1)
+  expect_equal(current_uploads(ups)[[1]]$text[2], "# v3")
+  expect_length(w$templates, 1)
+
+  # the bridge downloads the current version, not the first one
+  path <- elab_download_item_file(cfg, it$id, "\\.py$", tempdir())
+  expect_equal(readLines(path, warn = FALSE)[2], "# v3")
 })
 
 test_that("without an App analysis the robot's analysis is used", {
@@ -185,7 +201,9 @@ test_that("a run from a template carries parameters, books the robot and writes 
   expect_equal(w$containers[["12"]][[1]]$qty_stored, 70)
   expect_match(exp$body, "Inventory updated")
 
-  expect_equal(w$events[[1]]$patch$target, "end")
+  expect_equal(w$events[[1]]$patch$target, "datetime")
+  expect_equal(w$events[[1]]$patch$start, w$events[[1]]$start)
+  expect_false(grepl("[+-]\\d{4}$", w$events[[1]]$start)) # wall time, no offset
   eq <- w$items[[as.character(eq$id)]]
   expect_match(eq$body, sprintf("Experiment %s, run run-1: succeeded", id))
 })
@@ -205,9 +223,17 @@ test_that("the robot snapshot attaches only new warning and error lines", {
   it <- w$items[[as.character(eq)]]
   expect_equal(extra_fields(it$metadata)[["Uncalibrated instruments"]], "gripperV1.3")
   expect_equal(w$item_uploads[[as.character(eq)]][[1]]$text, "2026-12-02 09:30:00,000 ERROR gripper jam")
-  # a second snapshot replaces the status block instead of stacking another
+  # a second snapshot replaces the status block instead of stacking another,
+  # and the run history survives
+  equipment_log(cfg, eq, "Experiment 1, run r1: succeeded")
   equipment_snapshot(cfg, eq)
-  expect_equal(lengths(regmatches(w$items[[as.character(eq)]]$body, gregexpr("Robot <strong>", w$items[[as.character(eq)]]$body))), 1)
+  equipment_log(cfg, eq, "Experiment 2, run r2: failed")
+  body <- w$items[[as.character(eq)]]$body
+  count <- function(p) lengths(regmatches(body, gregexpr(p, body, fixed = TRUE)))
+  expect_equal(count("Robot <strong>"), 1)
+  expect_equal(count("<h3>Run history</h3>"), 1)
+  expect_equal(count("<h3>Robot status</h3>"), 1)
+  expect_match(body, "run r1: succeeded.*run r2: failed")
 })
 
 test_that("barcodes find samples by custom id, Barcode field or title", {

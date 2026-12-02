@@ -31,6 +31,7 @@ bridge_config(
   booking_minutes = 60,
   update_inventory = FALSE,
   sample_labware = "Samples",
+  elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
   barcode_field = "Barcode",
   plate_barcode_field = "Plate barcode",
   verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false"
@@ -98,6 +99,10 @@ eLabFTW containers after a run (off by default).}
 
 \item{sample_labware}{Label, load name or slot of the sample labware in
 the protocol, used by the inventory update.}
+
+\item{elab_tz}{Time zone of the eLabFTW server. eLabFTW ignores UTC
+offsets in booking times, so they are sent as wall time in this zone.
+Env: `ELABFTW_TZ`, default this computer's zone.}
 
 \item{barcode_field}{Extra field holding a sample's barcode.}
 

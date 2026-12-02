@@ -77,6 +77,7 @@ fake_handler <- function(w) {
       if (length(parts) == 2 && verb == "GET") return(json_resp(w$experiments[[e]]))
       if (length(parts) == 2 && verb == "PATCH") {
         for (n in names(body)) w$experiments[[e]][[n]] <- body[[n]]
+        if (!is.null(body$body) && exists("sanitize_body")) w$experiments[[e]]$body <- sanitize_body(body$body)
         if (!is.null(body$status)) {
           w$experiments[[e]]$status_title <- Filter(function(s) s$id == body$status, w$statuses)[[1]]$title
         }

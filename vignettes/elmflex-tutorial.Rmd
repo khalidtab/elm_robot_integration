@@ -81,7 +81,13 @@ ELABFTW_API_KEY=xxxx
 FLEX_HOST=169.254.x.x          # robot address on the USB link (Opentrons App > Devices > robot > Networking)
 # ELABFTW_VERIFY_SSL=false     # only for a local eLabFTW with a self-signed certificate
 # OPENTRONS_PROTOCOLS_DIR=...  # only if your Opentrons App keeps protocols elsewhere
+# ELABFTW_TZ=Europe/London     # only if eLabFTW's server runs in a different time zone than this computer
 ```
+
+`ELABFTW_TZ` matters for bookings. eLabFTW ignores UTC offsets and reads
+booking times as wall time in its own server zone, so the bridge sends
+them in that zone. A Docker install of eLabFTW often runs in UTC; check
+the `TZ` setting of the container.
 
 Restart R and check that the bridge can reach both systems:
 
@@ -372,12 +378,15 @@ the bridge writes a note into the experiment, or prints a message, and
 carries on.
 
 * **Flex:** how CSV and parameter values are passed when uploading a
-  protocol; the data file download path; and how output files are reported
-  by commands such as the plate reader's.
+  protocol (checked only against a mock robot); the data file download
+  path; and how output files are reported by commands such as the plate
+  reader's.
 * **Opentrons App:** the protocol folder layout (`<key>/src`,
   `<key>/analysis`).
-* **eLabFTW:** replacing an attachment; ticking steps; creating and
-  shortening bookings; the `is_bookable` field; the container endpoints.
+
+The eLabFTW side has been checked against eLabFTW 6.1.1. That covers
+Resources, attachment replacement, templates, steps, bookings, containers
+and barcode search.
 
 If one of these fails, the message names the call, which makes the fix
 small.

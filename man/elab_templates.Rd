@@ -2,15 +2,20 @@
 % Please edit documentation in R/elab_entities.R
 \name{elab_templates}
 \alias{elab_templates}
+\alias{elab_template}
 \alias{elab_create_template}
 \title{Experiment templates}
 \usage{
 elab_templates(cfg)
 
+elab_template(cfg, id)
+
 elab_create_template(cfg, title, fields = list())
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
+
+\item{id}{Template id.}
 
 \item{title}{Template title.}
 

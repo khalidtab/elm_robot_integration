@@ -3,11 +3,14 @@
 \name{elab_book}
 \alias{elab_book}
 \alias{elab_end_booking}
+\alias{elab_booking}
 \title{Book an item in the eLabFTW scheduler}
 \usage{
 elab_book(cfg, item_id, start, end, title)
 
-elab_end_booking(cfg, event_id, end = Sys.time())
+elab_end_booking(cfg, event_id, start, end = Sys.time())
+
+elab_booking(cfg, event_id)
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}

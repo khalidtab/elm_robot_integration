@@ -49,7 +49,8 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
       eq_id <- state$.meta$equipment_id
       if (!eq_id %in% elab_linked_item_ids(exp)) elab_link_item(cfg, "experiments", exp_id, eq_id)
       if (isTRUE(cfg$book_robot)) {
-        st$event_id <- elab_book(cfg, eq_id, Sys.time(), Sys.time() + cfg$booking_minutes * 60,
+        st$event_start <- Sys.time()
+        st$event_id <- elab_book(cfg, eq_id, st$event_start, st$event_start + cfg$booking_minutes * 60,
                                  sprintf("Experiment %s: %s", exp_id, exp$title %||% ""))
       }
       eq_id
@@ -148,7 +149,7 @@ bridge_finish <- function(cfg, exp_id, st, run) {
     if (length(errs)) paste0(" Errors: ", paste(errs, collapse = "; ")) else ""
   )))
   if (!is.null(st$event_id)) {
-    tryCatch(elab_end_booking(cfg, st$event_id),
+    tryCatch(elab_end_booking(cfg, st$event_id, st$event_start %||% (Sys.time() - 3600)),
              error = function(e) message("Booking not shortened: ", conditionMessage(e)))
   }
   if (!is.null(st$equipment_id)) {

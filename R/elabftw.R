@@ -132,7 +132,7 @@ elab_upload <- function(cfg, id, path, comment = "") {
 #' @return Path to the downloaded file.
 #' @export
 elab_download_item_file <- function(cfg, item_id, pattern = "\\.py$", dest = tempdir()) {
-  ups <- elab_json(elab_req(cfg, "items", item_id, "uploads"))
+  ups <- elab_uploads(cfg, "items", item_id, current = TRUE)
   hit <- Filter(function(u) grepl(pattern, u$real_name), ups)
   if (!length(hit)) {
     stop(sprintf("Item %s has no attachment matching '%s'.", item_id, pattern), call. = FALSE)
@@ -190,8 +190,12 @@ elab_prepare_experiment <- function(cfg, title, protocol_item, sample_items, rea
 #' @return Template id or `NA`.
 #' @export
 protocol_template_id <- function(cfg, protocol_item) {
+  # The template list has no metadata, so read each "Flex: " template.
   tpl <- tryCatch(elab_templates(cfg), error = function(e) list())
-  hit <- Filter(function(t) identical(as.character(extra_fields(t$metadata)[["Flex protocol item"]] %||% ""),
-                                      as.character(protocol_item)), tpl)
-  if (length(hit)) as.integer(hit[[1]]$id) else NA_integer_
+  for (t in Filter(function(t) startsWith(t$title %||% "", "Flex: "), tpl)) {
+    full <- tryCatch(elab_template(cfg, t$id), error = function(e) NULL)
+    linked <- as.character(extra_fields(full$metadata)[["Flex protocol item"]] %||% "")
+    if (identical(linked, as.character(protocol_item))) return(as.integer(t$id))
+  }
+  NA_integer_
 }

@@ -10,14 +10,17 @@ flex_equipment_item <- function(cfg) {
   hit <- Filter(function(i) identical(i$category_title, cfg$equipment_category) &&
                   identical(i$title, cfg$equipment_title), elab_items(cfg))
   if (length(hit)) return(as.integer(hit[[1]]$id))
-  # GUESS: is_bookable is the field behind "Make bookable" in the item editor.
+  # is_bookable makes it appear in the scheduler; checked on eLabFTW 6.1.1.
   elab_create_item(cfg, cfg$equipment_category, cfg$equipment_title, list(
     is_bookable = 1L,
-    body = paste0("<h2>Opentrons Flex</h2>", equipment_marker, "<h3>Run history</h3>", history_marker)
+    body = paste0("<h2>Opentrons Flex</h2>", status_heading, "<p>Not checked yet.</p>", run_history_heading)
   ))
 }
 
-equipment_marker <- "<!-- elmflex-status -->"
+# eLabFTW strips HTML comments and attributes, so the body is split on
+# these visible headings.
+status_heading <- "<h3>Robot status</h3>"
+run_history_heading <- "<h3>Run history</h3>"
 
 #' Refresh the Flex equipment Resource from the robot
 #'
@@ -50,23 +53,15 @@ equipment_snapshot <- function(cfg, item_id, since = Sys.time() - 86400) {
     cutout = f$cutoutId %||% "", fixture = f$cutoutFixtureId %||% ""
   )), c("cutout", "fixture"))
 
-  sec <- function(t, df) if (nrow(df)) { names(df) <- tools::toTitleCase(names(df)); paste0("<h3>", t, "</h3>", html_table(df)) } else ""
+  sec <- function(t, df) if (nrow(df)) { names(df) <- tools::toTitleCase(names(df)); paste0("<h4>", t, "</h4>", html_table(df)) } else ""
   status_html <- paste0(
-    equipment_marker,
     sprintf("<p>Checked %s. Robot <strong>%s</strong>, serial %s, software %s.</p>",
             format(Sys.time(), "%Y-%m-%d %H:%M"), html_escape(health$name %||% ""),
             html_escape(health$robot_serial %||% ""), html_escape(health$api_version %||% "")),
-    sec("Instruments", inst_df), sec("Modules", mod_df), sec("Deck fixtures", fix_df),
-    equipment_marker
+    sec("Instruments", inst_df), sec("Modules", mod_df), sec("Deck fixtures", fix_df)
   )
   it <- elab_item(cfg, item_id)
-  body <- it$body %||% ""
-  parts <- strsplit(body, equipment_marker, fixed = TRUE)[[1]]
-  body <- if (length(parts) >= 3) {
-    paste0(parts[1], status_html, paste(parts[-(1:3)], collapse = equipment_marker))
-  } else {
-    paste0(body, status_html)
-  }
+  body <- replace_status_section(it$body %||% "", status_html)
   pip <- function(m) {
     i <- Filter(function(x) identical(x$mount, m), inst)
     if (length(i)) paste(i[[1]]$instrumentModel %||% "", i[[1]]$serialNumber %||% "") else "empty"
@@ -111,6 +106,16 @@ log_lines_since <- function(lines, since) {
 equipment_log <- function(cfg, item_id, text) {
   it <- elab_item(cfg, item_id)
   body <- it$body %||% ""
-  if (!grepl(history_marker, body, fixed = TRUE)) body <- paste0(body, "<h3>Run history</h3>", history_marker)
+  if (!grepl(run_history_heading, body, fixed = TRUE)) body <- paste0(body, run_history_heading)
   elab_patch_item(cfg, item_id, list(body = paste0(body, log_line(text))))
+}
+
+# Put `status_html` under the Robot status heading, replacing what was
+# there and keeping everything else (the run history in particular).
+replace_status_section <- function(body, status_html) {
+  at <- regexpr(status_heading, body, fixed = TRUE)
+  hist <- regexpr(run_history_heading, body, fixed = TRUE)
+  tail <- if (hist > 0) substring(body, hist) else run_history_heading
+  head <- if (at > 0) substr(body, 1, at - 1) else if (hist > 0) substr(body, 1, hist - 1) else body
+  paste0(head, status_heading, status_html, tail)
 }

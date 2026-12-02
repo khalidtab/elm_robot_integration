@@ -79,8 +79,14 @@ elab_items_in_category <- function(cfg, category) {
 #' @param cfg A [bridge_config()].
 #' @param type `"experiments"`, `"items"` or `"experiments_templates"`.
 #' @param id Entity id.
+#' @param current Only the current version of each file. A replaced file
+#'   stays in the list; its `latest_upload_id` points to the replacement.
 #' @export
-elab_uploads <- function(cfg, type, id) elab_json(elab_req(cfg, type, id, "uploads"))
+elab_uploads <- function(cfg, type, id, current = FALSE) {
+  ups <- elab_json(elab_req(cfg, type, id, "uploads"))
+  if (!current) return(ups)
+  Filter(function(u) is.null(u$latest_upload_id) || identical(as.integer(u$id), as.integer(u$latest_upload_id)), ups)
+}
 
 #' @rdname elab_uploads
 #' @param path Local file.
@@ -98,7 +104,7 @@ elab_upload_to <- function(cfg, type, id, path, comment = "") {
 #'   file and keeps it visible as an earlier version.
 #' @export
 elab_replace_upload <- function(cfg, type, id, upload_id, path, comment = "") {
-  # GUESS: postUploadReplace is POST to the upload's own URL.
+  # POST to the upload's own URL replaces it; checked on eLabFTW 6.1.1.
   elab_req(cfg, type, id, "uploads", upload_id) |>
     httr2::req_body_multipart(file = curl::form_file(path), comment = comment) |>
     httr2::req_perform()
@@ -126,7 +132,7 @@ elab_link_item <- function(cfg, type, id, item) {
 #' @export
 elab_add_step <- function(cfg, exp_id, body, finished = TRUE) {
   id <- location_id(elab_post_json(cfg, "experiments", exp_id, "steps", body = list(body = body)))
-  # GUESS: steps are ticked with action "finish".
+  # Steps are ticked with action "finish"; checked on eLabFTW 6.1.1.
   if (finished) elab_patch(cfg, "experiments", exp_id, "steps", id, fields = list(action = "finish"))
   id
 }
@@ -135,6 +141,11 @@ elab_add_step <- function(cfg, exp_id, body, finished = TRUE) {
 #' @param cfg A [bridge_config()].
 #' @export
 elab_templates <- function(cfg) elab_json(elab_req(cfg, "experiments_templates"))
+
+#' @rdname elab_templates
+#' @param id Template id.
+#' @export
+elab_template <- function(cfg, id) elab_json(elab_req(cfg, "experiments_templates", id))
 
 #' @rdname elab_templates
 #' @param title Template title.
@@ -155,9 +166,9 @@ elab_create_template <- function(cfg, title, fields = list()) {
 #' @return The booking (event) id.
 #' @export
 elab_book <- function(cfg, item_id, start, end, title) {
-  # GUESS: postEvents takes the item id in the path.
+  # POST events/{item_id}; checked on eLabFTW 6.1.1.
   resp <- elab_post_json(cfg, "events", item_id, body = list(
-    start = iso_time(start), end = iso_time(end), title = title
+    start = elab_time(cfg, start), end = elab_time(cfg, end), title = title
   ))
   location_id(resp)
 }
@@ -165,17 +176,24 @@ elab_book <- function(cfg, item_id, start, end, title) {
 #' @rdname elab_book
 #' @param event_id Booking id from [elab_book()].
 #' @export
-elab_end_booking <- function(cfg, event_id, end = Sys.time()) {
-  # GUESS: patchEvent field names.
-  elab_patch(cfg, "events", event_id, fields = list(target = "end", epoch = as.integer(end)))
+elab_end_booking <- function(cfg, event_id, start, end = Sys.time()) {
+  # A single booking lives at the singular route event/{id}; the datetime
+  # target needs both ends. Checked on eLabFTW 6.1.1.
+  elab_patch(cfg, "event", event_id, fields = list(
+    target = "datetime", start = elab_time(cfg, start), end = elab_time(cfg, end)
+  ))
 }
+
+#' @rdname elab_book
+#' @export
+elab_booking <- function(cfg, event_id) elab_json(elab_req(cfg, "event", event_id))
 
 #' Containers (stored quantities) of a Resource
 #' @param cfg A [bridge_config()].
 #' @param item_id Item id.
 #' @export
 elab_containers <- function(cfg, item_id) {
-  # GUESS: Containers group of API v2, nested under the entity.
+  # Containers are nested under the entity; checked on eLabFTW 6.1.1.
   elab_json(elab_req(cfg, "items", item_id, "containers"))
 }
 
@@ -187,7 +205,9 @@ elab_set_container_qty <- function(cfg, item_id, container_id, qty) {
   elab_patch(cfg, "items", item_id, "containers", container_id, fields = list(qty_stored = qty))
 }
 
-iso_time <- function(t) format(t, "%Y-%m-%dT%H:%M:%S%z")
+# eLabFTW drops any UTC offset and stores the wall time as if it were in
+# the server's time zone, so send wall time in that zone.
+elab_time <- function(cfg, t) format(t, "%Y-%m-%dT%H:%M:%S", tz = cfg$elab_tz %||% "")
 
 # ---- extra fields ----------------------------------------------------------
 
@@ -253,13 +273,15 @@ set_extra_fields <- function(metadata, fields, group = NULL, drop = NULL) {
 elab_find_by_barcode <- function(cfg, codes) {
   codes <- trimws(codes[nzchar(trimws(codes))])
   items <- elab_items(cfg)
-  key_of <- function(it) {
-    c(as.character(it$custom_id %||% NA), as.character(extra_fields(it$metadata)[[cfg$barcode_field]] %||% NA),
-      it$title %||% NA)
-  }
-  keys <- lapply(items, key_of)
+  keys <- lapply(items, function(it) c(as.character(it$custom_id %||% NA), it$title %||% NA))
   vapply(stats::setNames(codes, codes), function(code) {
     hit <- which(vapply(keys, function(k) code %in% k, logical(1)))
-    if (length(hit)) as.integer(items[[hit[1]]]$id) else NA_integer_
+    if (length(hit)) return(as.integer(items[[hit[1]]]$id))
+    # The item list carries no extra fields; ask eLabFTW to search them.
+    # Checked on eLabFTW 6.1.1.
+    found <- elab_req(cfg, "items") |>
+      httr2::req_url_query(extended = sprintf("extrafield:%s:%s", cfg$barcode_field, code)) |>
+      elab_json()
+    if (length(found)) as.integer(found[[1]]$id) else NA_integer_
   }, integer(1))
 }

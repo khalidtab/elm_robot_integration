@@ -9,10 +9,22 @@ new_id <- function(w) {
 
 created <- function(path, id) json_resp(list(), 201L, list(Location = paste0("https://elab.test/api/v2/", path, "/", id)))
 
-upload_record <- function(body) {
+upload_record <- function(w, body) {
   f <- body$file
-  list(real_name = basename(f$path), comment = body$comment %||% "", text = readLines(f$path, warn = FALSE))
+  list(id = new_id(w), real_name = basename(f$path), comment = body$comment %||% "",
+       text = readLines(f$path, warn = FALSE))
 }
+
+# Like eLabFTW, drop HTML comments and tag attributes from saved bodies.
+sanitize_body <- function(x) {
+  x <- gsub("<!--.*?-->", "", x, perl = TRUE)
+  gsub("<([a-zA-Z0-9]+)\\s[^>]*>", "<\\1>", x, perl = TRUE)
+}
+
+# Like eLabFTW list views: no metadata or body.
+list_view <- function(x) lapply(unname(x), function(r) { r$metadata <- NULL; r$body <- NULL; r })
+
+current_uploads <- function(ups) Filter(function(u) is.null(u$latest_upload_id) || u$id == u$latest_upload_id, ups)
 
 fake_elab_extra <- function(w, req, u, parts, verb, body) {
   n <- length(parts)
@@ -34,6 +46,15 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
   }
 
   if (parts[1] == "items") {
+    if (n == 1 && verb == "GET") {
+      ext <- u$query$extended
+      if (!is.null(ext)) {
+        m <- regmatches(ext, regexec("^extrafield:([^:]+):(.*)$", ext))[[1]]
+        hits <- Filter(function(it) identical(extra_fields(it$metadata)[[m[2]]], m[3]), w$items)
+        return(json_resp(list_view(hits)))
+      }
+      return(json_resp(list_view(w$items)))
+    }
     if (n == 1 && verb == "POST") {
       id <- new_id(w)
       w$items[[as.character(id)]] <- list(id = id, title = "Untitled", category_title = "Default", body = "", metadata = NULL)
@@ -42,6 +63,7 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     if (n == 2 && verb == "PATCH") {
       for (f in names(body)) {
         if (f == "category") w$items[[parts[2]]]$category_title <- cat_title(body$category)
+        else if (f == "body") w$items[[parts[2]]]$body <- sanitize_body(body$body)
         else w$items[[parts[2]]][[f]] <- body[[f]]
       }
       return(json_resp(w$items[[parts[2]]]))
@@ -50,16 +72,26 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       key <- parts[2]
       if (n == 3 && verb == "GET") {
         ups <- w$item_uploads[[key]] %||% list()
-        return(json_resp(lapply(seq_along(ups), function(i) list(id = i, real_name = ups[[i]]$real_name))))
+        return(json_resp(lapply(ups, function(x) x[c("id", "real_name", "latest_upload_id")])))
       }
       if (n == 3) {
-        w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(upload_record(body)))
+        w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(upload_record(w, body)))
         return(json_resp(list(), 201L))
       }
+      if (n == 4 && verb == "GET") {
+        up <- Filter(function(x) x$id == as.integer(parts[4]), w$item_uploads[[key]])[[1]]
+        return(httr2::response(200L, body = charToRaw(paste(up$text, collapse = "\n"))))
+      }
       if (n == 4 && verb == "POST") {
-        old <- w$item_uploads[[key]][[as.integer(parts[4])]]
-        w$archived <- c(w$archived, list(old))
-        w$item_uploads[[key]][[as.integer(parts[4])]] <- upload_record(body)
+        # eLabFTW keeps the old file in the list; both point to the new one.
+        new <- upload_record(w, body)
+        new$latest_upload_id <- new$id
+        for (i in seq_along(w$item_uploads[[key]])) {
+          if (w$item_uploads[[key]][[i]]$id == as.integer(parts[4])) {
+            w$item_uploads[[key]][[i]]$latest_upload_id <- new$id
+          }
+        }
+        w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(new))
         return(json_resp(list(), 201L))
       }
     }
@@ -74,7 +106,8 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
   }
 
   if (parts[1] == "experiments_templates") {
-    if (n == 1 && verb == "GET") return(json_resp(unname(w$templates %||% list())))
+    if (n == 1 && verb == "GET") return(json_resp(list_view(w$templates %||% list())))
+    if (n == 2 && verb == "GET") return(json_resp(w$templates[[parts[2]]]))
     if (n == 1) {
       id <- new_id(w)
       w$templates[[as.character(id)]] <- list(id = id, title = "Untitled", metadata = NULL, links = list())
@@ -111,12 +144,15 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     return(json_resp(list()))
   }
 
-  if (parts[1] == "events") {
-    if (verb == "POST") {
-      id <- new_id(w)
-      w$events[[as.character(id)]] <- c(list(item = as.integer(parts[2])), body)
-      return(created("events", id))
-    }
+  if (parts[1] == "events" && verb == "POST") {
+    id <- new_id(w)
+    w$events[[as.character(id)]] <- c(list(item = as.integer(parts[2])), body)
+    return(created("events", id))
+  }
+  if (parts[1] == "events") return(json_resp(list(description = "Internal error"), 500L))
+  if (parts[1] == "event" && n == 2) {
+    if (verb == "GET") return(json_resp(w$events[[parts[2]]]))
+    if (is.null(body$start) || is.null(body$end)) return(json_resp(list(description = "start and end needed"), 400L))
     w$events[[parts[2]]]$patch <- body
     return(json_resp(list()))
   }

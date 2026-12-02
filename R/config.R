@@ -43,6 +43,9 @@
 #'   eLabFTW containers after a run (off by default).
 #' @param sample_labware Label, load name or slot of the sample labware in
 #'   the protocol, used by the inventory update.
+#' @param elab_tz Time zone of the eLabFTW server. eLabFTW ignores UTC
+#'   offsets in booking times, so they are sent as wall time in this zone.
+#'   Env: `ELABFTW_TZ`, default this computer's zone.
 #' @param barcode_field Extra field holding a sample's barcode.
 #' @param plate_barcode_field Experiment extra field for a plate barcode.
 #' @param verify_ssl Set `FALSE` for a local eLabFTW with a self-signed
@@ -75,6 +78,7 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
                           booking_minutes = 60,
                           update_inventory = FALSE,
                           sample_labware = "Samples",
+                          elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
                           barcode_field = "Barcode",
                           plate_barcode_field = "Plate barcode",
                           verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false") {
@@ -108,6 +112,7 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
       booking_minutes = booking_minutes,
       update_inventory = update_inventory,
       sample_labware = sample_labware,
+      elab_tz = elab_tz,
       barcode_field = barcode_field,
       plate_barcode_field = plate_barcode_field,
       verify_ssl = verify_ssl
