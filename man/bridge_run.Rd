@@ -4,13 +4,19 @@
 \alias{bridge_run}
 \title{Run the bridge until interrupted}
 \usage{
-bridge_run(cfg = bridge_config(), every = 15)
+bridge_run(cfg = bridge_config(), every = 15, simulator = NULL, ticks = Inf)
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
 
 \item{every}{Seconds between passes.}
+
+\item{simulator}{A [flex_simulator()] to use when `cfg` points at the
+simulator. Default: one that remembers its runs next to
+`cfg$state_file`.}
+
+\item{ticks}{Stop after this many passes (default: never).}
 }
 \description{
-Run the bridge until interrupted
+With `FLEX_HOST=simulator` the robot is simulated (see [practice_mode()]).
 }

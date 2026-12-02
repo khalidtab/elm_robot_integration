@@ -34,6 +34,37 @@ eLabFTW experiment                 bridge (R, on the Flex's computer)          F
 **Tutorial:** `vignette("elmflex-tutorial", package = "elmflex")`, or
 [vignettes/elmflex-tutorial.Rmd](vignettes/elmflex-tutorial.Rmd).
 
+## Robot Mac setup kit (no robot needed)
+
+Everything for the Mac the Flex will plug into, in `inst/macos/`. It can
+all be set up and rehearsed before the robot arrives.
+
+1. **eLabFTW in Docker**, reachable only from this Mac at
+   `https://localhost`: install Docker Desktop, then
+   `bash inst/macos/install-elabftw.sh`. Register the first account
+   (it becomes Sysadmin) and create a Read/Write API key.
+2. **Bridge service**: install R, then `bash inst/macos/install-bridge.sh`.
+   It installs elmflex, asks for the eLabFTW address, API key (typed
+   hidden) and robot address, saves them in `~/.Renviron`, prepares
+   eLabFTW (`elab_setup()`), and installs a LaunchAgent that starts the
+   bridge at login, restarts it if it stops, and logs to
+   `~/Library/Logs/elmflex/bridge.log`. Turn on automatic login for the
+   robot user so the bridge comes back after a restart.
+3. **Practice mode**: leave the robot address as `simulator`. The bridge
+   then drives a simulated Flex, so the whole eLabFTW flow can be
+   rehearsed: start from the practice template, scan `PRACTICE-001`...,
+   set *Ready for Flex*, watch the run being written back. Linking
+   *Practice sample FAIL* rehearses a failed run.
+4. **When the Flex arrives**: run
+   `~/Library/Application\ Support/elmflex/elmflex-service.sh robot <address>`
+   (the address is in the Opentrons App). `elmflex-service.sh practice`
+   switches back.
+
+`elab_setup()` can also be run on its own: it creates the statuses,
+categories, the bookable *Opentrons Flex* equipment item and the practice
+protocol, template and samples, and leaves anything that exists alone.
+In R, `practice_mode()` runs the bridge with the simulator in the console.
+
 ## One-time setup
 
 **eLabFTW** (Admin panel):

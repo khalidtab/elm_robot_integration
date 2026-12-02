@@ -173,6 +173,25 @@ Every 15 seconds the bridge does four things:
 * sends experiments that are *Ready for Flex* to the robot,
 * writes progress of running experiments back to eLabFTW.
 
+On the robot Mac, `inst/macos/install-bridge.sh` runs the bridge as a
+background service instead (see the README).
+
+### Practice mode: no robot needed
+
+```{r}
+elmflex::elab_setup()     # statuses, categories, Flex item, practice protocol and samples
+elmflex::practice_mode()  # bridge + simulated Flex
+```
+
+`FLEX_HOST=simulator` in `~/.Renviron` does the same for the service. The
+simulated robot "presses Play" by itself 20 seconds after a run is
+created and finishes a step every 3 seconds. Each sample becomes a tip
+pick-up, aspirate, dispense and tip drop. A sample whose name contains the
+word FAIL (such as *Practice sample FAIL*) makes its aspirate fail, so the
+failed-run path can be rehearsed too. The experiment says *PRACTICE MODE*
+where the real robot would ask for Play, and run ids start with `sim-run-`.
+The runs also go into the Flex equipment item's run history.
+
 ## 4. Protocols appear in eLabFTW
 
 Import `serum.py` into the Opentrons App as usual. Within 5 minutes,

@@ -1,0 +1,124 @@
+# One-time eLabFTW setup for the bridge. Safe to run again: anything that
+# already exists is left alone.
+
+#' Prepare eLabFTW for the Flex bridge
+#'
+#' Creates, when missing:
+#' * the experiment statuses the bridge uses (`cfg$status_ready`,
+#'   `cfg$status_running`, `cfg$status_done`, `cfg$status_failed`);
+#' * the Resource categories for protocols, samples and equipment;
+#' * the bookable "Opentrons Flex" equipment Resource;
+#' * with `practice = TRUE`, a practice protocol (the example sample
+#'   transfer, imported like any other protocol, so it gets its experiment
+#'   template) and practice samples with wells, volumes and barcodes. One of
+#'   them, "Practice sample FAIL", makes a practice run fail on purpose.
+#'
+#' Needs an API key of a user who can change the team's statuses and
+#' categories (a team admin).
+#'
+#' @param cfg A [bridge_config()]; [practice_config()] works too, no robot
+#'   is contacted.
+#' @param sample_category Resource category for samples.
+#' @param practice Also add the practice protocol and samples.
+#' @param n_practice How many ordinary practice samples.
+#' @return A data frame of what was checked (`what`, `name`, `id`,
+#'   `action`: "exists" or "created"), invisibly; it is also printed.
+#' @export
+elab_setup <- function(cfg = practice_config(), sample_category = "Sample", practice = TRUE,
+                       n_practice = 3) {
+  log <- data.frame(what = character(), name = character(), id = integer(), action = character(),
+                    stringsAsFactors = FALSE)
+  note <- function(what, name, id, action) {
+    log[nrow(log) + 1, ] <<- list(what, name, as.integer(id), action)
+    message(sprintf("%-10s %-40s %s (id %s)", what, name, action, id))
+  }
+
+  colors <- c("29AEB9", "FFA500", "54AA08", "C0392B")
+  sts <- c(cfg$status_ready, cfg$status_running, cfg$status_done, cfg$status_failed)
+  for (i in seq_along(sts)) {
+    r <- elab_ensure_status(cfg, sts[i], colors[i])
+    note("status", sts[i], r$id, r$action)
+  }
+
+  for (cat_title in unique(c(cfg$protocol_category, sample_category, cfg$equipment_category))) {
+    had <- elab_category_id(cfg, cat_title, create = FALSE)
+    id <- if (is.na(had)) elab_category_id(cfg, cat_title) else had
+    note("category", cat_title, id, if (is.na(had)) "created" else "exists")
+  }
+
+  had <- Filter(function(i) identical(i$category_title, cfg$equipment_category) &&
+                  identical(i$title, cfg$equipment_title), elab_items(cfg))
+  eq_id <- flex_equipment_item(cfg)
+  note("equipment", cfg$equipment_title, eq_id, if (length(had)) "exists" else "created")
+
+  if (practice) {
+    dir <- tempfile("elmflex-practice-")
+    dir.create(dir)
+    file.copy(system.file("protocols", "sample_transfer.py", package = "elmflex"), dir)
+    # The simulator has no protocol analysis, so the deck is filled in after
+    # the first (practice) run, like for a protocol with a CSV parameter.
+    done <- practice_sync(cfg, dir, eq_id)
+    name <- source_protocol_name(file.path(dir, "sample_transfer.py"))
+    prot <- Filter(function(i) identical(i$title, name), elab_items_in_category(cfg, cfg$protocol_category))
+    if (length(prot)) {
+      note("protocol", name, prot[[1]]$id, if (nrow(done)) "created" else "exists")
+      tid <- protocol_template_id(cfg, prot[[1]]$id)
+      if (!is.na(tid)) note("template", paste0("Flex: ", name), tid, if (nrow(done)) "created" else "exists")
+    }
+
+    existing <- Filter(function(i) identical(i$category_title, sample_category), elab_items(cfg))
+    titles <- vapply(existing, function(i) i$title %||% "", "")
+    wells <- plate_wells(n_practice + 1)
+    samples <- c(sprintf("Practice sample %d", seq_len(n_practice)), "Practice sample FAIL")
+    for (k in seq_along(samples)) {
+      code <- sprintf("PRACTICE-%03d", k)
+      hit <- existing[titles == samples[k]]
+      if (length(hit)) {
+        note("sample", samples[k], hit[[1]]$id, "exists")
+        next
+      }
+      md <- set_extra_fields(NULL, list(
+        Well = list(type = "text", value = wells[k]),
+        "Volume (uL)" = list(type = "number", value = "20"),
+        Barcode = list(type = "text", value = code)
+      ))
+      body <- if (grepl("FAIL", samples[k])) {
+        "<p>Practice only. Linking this sample makes a practice run fail, so you can see what a failed run looks like.</p>"
+      } else {
+        "<p>Practice only. Use it to rehearse a Flex run in practice mode.</p>"
+      }
+      id <- elab_create_item(cfg, sample_category, samples[k], list(body = body, metadata = md))
+      note("sample", samples[k], id, "created")
+    }
+  }
+  print(log, row.names = FALSE)
+  invisible(log)
+}
+
+# protocol_sync() may look the protocol up on the robot; answer that from
+# the simulator so setup never needs a robot.
+practice_sync <- function(cfg, dir, eq_id) {
+  cfg$flex_url <- sprintf("http://%s:31950", simulator_host)
+  with_flex_simulator(protocol_sync(cfg, dir = dir, equipment_id = eq_id))
+}
+
+#' Find or create an experiment status
+#'
+#' eLabFTW 6.1.1 ignores the title when creating a status, so it is set
+#' with a second call.
+#' @param cfg A [bridge_config()].
+#' @param title Status title.
+#' @param color Hex colour without `#`.
+#' @return `list(id, action)` with action "exists" or "created".
+#' @export
+elab_ensure_status <- function(cfg, title, color = "29AEB9") {
+  sts <- elab_json(elab_req(cfg, "teams", "current", "experiments_status"))
+  hit <- Filter(function(s) identical(s$title, title), sts)
+  if (length(hit)) return(list(id = as.integer(hit[[1]]$id), action = "exists"))
+  id <- location_id(elab_post_json(cfg, "teams", "current", "experiments_status",
+                                   body = list(title = title, color = color)))
+  elab_patch(cfg, "teams", "current", "experiments_status", id, fields = list(title = title))
+  tryCatch(elab_patch(cfg, "teams", "current", "experiments_status", id, fields = list(color = color)),
+           error = function(e) message("Status colour not set: ", conditionMessage(e)))
+  list(id = id, action = "created")
+}

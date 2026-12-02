@@ -12,6 +12,14 @@
 #' @export
 bridge_submit <- function(cfg, exp_id, state = list()) {
   exp <- elab_experiment(cfg, exp_id)
+  # Nothing reaches the robot or the experiment while someone has it open
+  # in edit mode; it is retried on the next pass.
+  who <- elab_edit_lock(cfg, exp_id, exp)
+  if (!is.na(who)) {
+    note_lock(exp_id, who)
+    return(state)
+  }
+  clear_lock_note(exp_id)
   sel <- experiment_samples(cfg, exp)
 
   dir <- tempfile("elmflex-")
@@ -28,6 +36,10 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
   elab_add_tag(cfg, exp_id, paste0("flex-run:", run_id))
   elab_upload(cfg, exp_id, csv, "Sample sheet sent to the Flex")
   next_step <- if (isTRUE(cfg$auto_play)) "Run started." else "Check the deck and press Play on the robot."
+  if (is_simulated(cfg)) {
+    next_step <- paste("PRACTICE MODE: no robot is used. On the real Flex you would now check the deck and press Play;",
+                       "here the simulated robot starts by itself in a few seconds.")
+  }
   elab_append_body(cfg, exp_id, paste0(
     "<h2>Opentrons Flex run</h2>",
     log_line(sprintf("Run %s created with protocol %s and %d samples. %s",
@@ -98,6 +110,16 @@ bridge_poll <- function(cfg, exp_id, state = list(), progress_every = 25L) {
   }
 
   run <- flex_run(cfg, st$run_id)
+  if (run$status %in% flex_terminal_states) {
+    # The end of a run writes several things; make sure all of them can be
+    # written before starting, so none is repeated on a retry.
+    who <- elab_edit_lock(cfg, exp_id)
+    if (!is.na(who)) {
+      note_lock(exp_id, who)
+      return(state)
+    }
+    clear_lock_note(exp_id)
+  }
   cmds <- flex_run_commands(cfg, st$run_id, from = st$seen)
   finished <- vapply(cmds, function(c) c$status %in% c("succeeded", "failed"), logical(1))
   # Only move past commands that have finished, so a step that is still
@@ -183,7 +205,9 @@ bridge_tick <- function(cfg) {
     state <- tryCatch(
       bridge_submit(cfg, exp$id, state),
       error = function(e) {
-        report_error(cfg, exp$id, "Could not send to the Flex", e)
+        # Locked between the check and a later write: try again next pass.
+        if (is_lock_error(e)) note_lock(exp$id, lock_holder(elab_error_text(e$resp)) %|NA|% "someone")
+        else report_error(cfg, exp$id, "Could not send to the Flex", e)
         state
       }
     )
@@ -194,7 +218,8 @@ bridge_tick <- function(cfg) {
       error = function(e) {
         # Polling errors are usually the robot being unreachable for a moment;
         # log locally and try again next tick rather than failing the experiment.
-        message(sprintf("[%s] experiment %s: %s", format(Sys.time()), exp$id, conditionMessage(e)))
+        if (is_lock_error(e)) note_lock(exp$id, lock_holder(elab_error_text(e$resp)) %|NA|% "someone")
+        else message(sprintf("[%s] experiment %s: %s", format(Sys.time()), exp$id, conditionMessage(e)))
         state
       }
     )
@@ -240,16 +265,39 @@ bridge_housekeeping <- function(cfg, state, now = Sys.time()) {
 }
 
 #' Run the bridge until interrupted
+#'
+#' With `FLEX_HOST=simulator` the robot is simulated (see [practice_mode()]).
+#'
 #' @param cfg A [bridge_config()].
 #' @param every Seconds between passes.
+#' @param simulator A [flex_simulator()] to use when `cfg` points at the
+#'   simulator. Default: one that remembers its runs next to
+#'   `cfg$state_file`.
+#' @param ticks Stop after this many passes (default: never).
 #' @export
-bridge_run <- function(cfg = bridge_config(), every = 15) {
-  message("elmflex bridge: eLabFTW ", cfg$elab_url, " <-> Flex ", cfg$flex_url, ". Ctrl+C to stop.")
-  repeat {
-    tryCatch(bridge_tick(cfg), error = function(e) message("Pass failed: ", conditionMessage(e)))
-    Sys.sleep(every)
+bridge_run <- function(cfg = bridge_config(), every = 15, simulator = NULL, ticks = Inf) {
+  loop <- function() {
+    i <- 0
+    repeat {
+      tryCatch(bridge_tick(cfg), error = function(e) message("Pass failed: ", conditionMessage(e)))
+      i <- i + 1
+      if (i >= ticks) break
+      Sys.sleep(every)
+    }
+    invisible()
   }
+  if (is_simulated(cfg)) {
+    sim <- simulator %||% flex_simulator(state_file = simulator_state_file(cfg))
+    message("elmflex bridge in PRACTICE MODE: eLabFTW ", cfg$elab_url, " <-> simulated Flex (no robot). ",
+            "Runs start ", if (is.na(sim$play_after)) "when Play is sent" else paste(sim$play_after, "s after they are created"),
+            ". Ctrl+C to stop.")
+    return(with_flex_simulator(loop(), sim))
+  }
+  message("elmflex bridge: eLabFTW ", cfg$elab_url, " <-> Flex ", cfg$flex_url, ". Ctrl+C to stop.")
+  loop()
 }
+
+`%|NA|%` <- function(x, y) if (length(x) != 1 || is.na(x)) y else x
 
 report_error <- function(cfg, exp_id, what, e) {
   message(sprintf("[%s] experiment %s: %s", format(Sys.time()), exp_id, conditionMessage(e)))
