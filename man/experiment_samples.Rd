@@ -4,15 +4,19 @@
 \alias{experiment_samples}
 \title{Build the sample table for an experiment}
 \usage{
-experiment_samples(cfg, exp)
+experiment_samples(cfg, exp, check = TRUE)
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
 
 \item{exp}{An experiment record from [elab_experiment()].}
+
+\item{check}{Stop when two samples share a well. The bridge turns this
+off and reports it with the other pre-run checks instead.}
 }
 \value{
-A list with `protocol_item` (id) and `samples` (data frame).
+A list with `protocol_item` (id), `protocol_title` and `samples`
+  (data frame).
 }
 \description{
 Splits the experiment's linked items into the protocol item (category

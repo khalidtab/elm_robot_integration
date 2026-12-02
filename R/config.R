@@ -50,6 +50,38 @@
 #' @param plate_barcode_field Experiment extra field for a plate barcode.
 #' @param verify_ssl Set `FALSE` for a local eLabFTW with a self-signed
 #'   certificate. Env: `ELABFTW_VERIFY_SSL`.
+#' @param status_fix Status an experiment gets when the pre-run checks stop
+#'   it (eLabFTW's own "Need to be redone" by default).
+#' @param status_pause,status_resume,status_stop Statuses a student sets to
+#'   pause, resume or stop a running Flex run from eLabFTW. The bridge acts,
+#'   logs it and sets the status back to `status_running`.
+#' @param pre_run_checks Check the sample sheet and the robot's analysis
+#'   (wells, volumes, tips) before a run is created; see [prerun_checks()].
+#' @param analysis_wait Seconds to wait for the robot to analyse the
+#'   protocol with the real sample sheet before checking it.
+#' @param deck_sheet Attach a printable deck setup sheet and plate map.
+#' @param labware_category Resource category of the custom labware library.
+#' @param labware_dir Folder of custom labware definitions to import, see
+#'   [labware_sync()]. Env: `OPENTRONS_LABWARE_DIR`.
+#' @param sync_labware Import new and changed labware definitions with the
+#'   protocols.
+#' @param live_steps Add eLabFTW steps while the run goes (start, deck
+#'   loaded, protocol comments, pauses, failures, control actions) rather
+#'   than only at the end.
+#' @param max_comment_steps At most this many protocol comments become steps.
+#' @param alerts Leave an eLabFTW comment (which notifies the experiment's
+#'   owner) when a run pauses, needs help, fails, stops or finishes.
+#' @param timestamp_after,lock_after RFC 3161 timestamp and lock the
+#'   experiment when its run ends. Timestamping needs a timestamp authority
+#'   set up by the eLabFTW sysadmin.
+#' @param track_consumables Count down tips and labware in the
+#'   `consumables_category` Resources after each run; see
+#'   [consumables_update()].
+#' @param consumables_category Resource category of consumables.
+#' @param results_dir Folder the bridge watches for plate reader exports;
+#'   see [results_watch()]. Empty turns it off. Env: `ELMFLEX_RESULTS_DIR`.
+#' @param run_log CSV file with one row per finished run, read by the
+#'   dashboard ([run_dashboard()]). Default: next to `state_file`.
 #' @return A list of class `elmflex_config`.
 #' @export
 bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
@@ -81,7 +113,26 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
                           elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
                           barcode_field = "Barcode",
                           plate_barcode_field = "Plate barcode",
-                          verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false") {
+                          verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
+                          status_fix = "Need to be redone",
+                          status_pause = "Pause Flex",
+                          status_resume = "Resume Flex",
+                          status_stop = "Stop Flex",
+                          pre_run_checks = TRUE,
+                          analysis_wait = 60,
+                          deck_sheet = TRUE,
+                          labware_category = "Flex labware",
+                          labware_dir = default_labware_dir(),
+                          sync_labware = TRUE,
+                          live_steps = TRUE,
+                          max_comment_steps = 20,
+                          alerts = TRUE,
+                          timestamp_after = TRUE,
+                          lock_after = TRUE,
+                          track_consumables = TRUE,
+                          consumables_category = "Consumables",
+                          results_dir = Sys.getenv("ELMFLEX_RESULTS_DIR"),
+                          run_log = sub("[^/\\\\]*$", "runs_log.csv", state_file)) {
   if (!nzchar(elab_url)) stop("Set ELABFTW_URL or pass `elab_url`.", call. = FALSE)
   if (!nzchar(elab_key)) stop("Set ELABFTW_API_KEY or pass `elab_key`.", call. = FALSE)
   if (!nzchar(flex_host)) stop("Set FLEX_HOST or pass `flex_host`.", call. = FALSE)
@@ -115,7 +166,26 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
       elab_tz = elab_tz,
       barcode_field = barcode_field,
       plate_barcode_field = plate_barcode_field,
-      verify_ssl = verify_ssl
+      verify_ssl = verify_ssl,
+      status_fix = status_fix,
+      status_pause = status_pause,
+      status_resume = status_resume,
+      status_stop = status_stop,
+      pre_run_checks = pre_run_checks,
+      analysis_wait = analysis_wait,
+      deck_sheet = deck_sheet,
+      labware_category = labware_category,
+      labware_dir = labware_dir,
+      sync_labware = sync_labware,
+      live_steps = live_steps,
+      max_comment_steps = max_comment_steps,
+      alerts = alerts,
+      timestamp_after = timestamp_after,
+      lock_after = lock_after,
+      track_consumables = track_consumables,
+      consumables_category = consumables_category,
+      results_dir = results_dir,
+      run_log = run_log
     ),
     class = "elmflex_config"
   )

@@ -17,8 +17,13 @@ bridge_submit(cfg, exp_id, state = list())
 Updated state.
 }
 \description{
-Builds the sample sheet from the experiment's linked items, uploads it with
-the linked protocol to the robot, creates the run, and records it in the
-experiment (tag `flex-run:<id>`, sample sheet attached, note in the body,
-status set to `cfg$status_running`).
+Builds the sample sheet from the experiment's linked items and checks it
+(see [prerun_checks()]), uploads it with the linked protocol (and any
+custom labware it uses, see [labware_for_protocol()]) to the robot,
+checks the robot's analysis of the protocol with that sheet, creates the
+run, and records it in the experiment: tag `flex-run:<id>`, sample sheet
+and deck setup sheet attached, checks, deck and plate map in the body,
+status set to `cfg$status_running`. If a check finds a problem, nothing
+is run: the problems go into the experiment, its owner gets a comment
+and the status becomes `cfg$status_fix`.
 }

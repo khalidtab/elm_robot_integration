@@ -39,12 +39,16 @@ is_simulated <- function(cfg) {
 #'   failed. `NULL` turns this off.
 #' @param state_file Where runs are remembered, so a restarted bridge can
 #'   keep following a simulated run. `NULL` keeps them in memory only.
+#' @param plate_reader End each successful run with a simulated plate
+#'   reader read that writes an absorbance file for the samples, so the
+#'   results import can be rehearsed.
 #' @return An environment with `handler(req)`, `runs`, `reset()` and
 #'   `clock()` (seconds; replace it to fast-forward in tests).
 #' @export
 flex_simulator <- function(play_after = 20, step_seconds = 3, fail_pattern = "\\bFAIL\\b",
-                           state_file = NULL) {
+                           state_file = NULL, plate_reader = TRUE) {
   sim <- new.env()
+  sim$plate_reader <- plate_reader
   sim$play_after <- play_after
   sim$step_seconds <- step_seconds
   sim$fail_pattern <- fail_pattern
@@ -194,17 +198,29 @@ sim_handle <- function(sim, req, now = sim$clock()) {
   if (parts[1] == "protocols") {
     if (n == 1 && verb == "POST") {
       id <- sim_id(sim, "protocol")
-      path <- body$files$path
-      sim$protocols[[id]] <- list(id = id, files = list(list(name = basename(path), role = "main")),
-                                  source = readLines(path, warn = FALSE))
+      files <- vapply(req$body$data[names(req$body$data) == "files"], function(f) f$path, "")
+      path <- grep("\\.py$", files, value = TRUE)[1] %|NA|% files[1]
+      defs <- lapply(setdiff(files, path), function(f) jsonlite::read_json(f, simplifyVector = FALSE))
+      rtp <- body$runTimeParameterFiles
+      csv_id <- if (!is.null(rtp)) unlist(jsonlite::fromJSON(rtp))[1] else NULL
+      sim$protocols[[id]] <- list(id = id, files = lapply(c(path, setdiff(files, path)), function(f) {
+                                    list(name = basename(f), role = if (identical(f, path)) "main" else "labware")
+                                  }),
+                                  source = readLines(path, warn = FALSE), labware_defs = defs, csv_id = csv_id)
       sim_save(sim)
       return(sim_reply(list(data = list(id = id)), 201L))
     }
     if (n == 1) {
       return(sim_reply(list(data = unname(lapply(sim$protocols, function(p) p[c("id", "files")])))))
     }
-    # No analyses: the simulator does not run Python.
-    if (n == 3 && parts[3] == "analyses") return(sim_reply(list(data = list())))
+    # The simulator does not run Python: a protocol sent with a sample
+    # sheet gets an analysis built from its load_labware calls and the
+    # sheet, like the steps of a simulated run.
+    if (n == 3 && parts[3] == "analyses") {
+      proto <- sim$protocols[[parts[2]]]
+      if (is.null(proto) || is.null(proto$csv_id)) return(sim_reply(list(data = list())))
+      return(sim_reply(list(data = list(sim_analysis(sim, proto)))))
+    }
     return(sim_not_found(paste(parts, collapse = "/")))
   }
 
@@ -251,12 +267,12 @@ sim_create_run <- function(sim, data, now) {
                     stringsAsFactors = FALSE, colClasses = "character")
   }
   id <- sim_id(sim, "run")
-  deck <- sim_deck(proto$source)
+  deck <- sim_deck(proto$source, proto$labware_defs)
   sim$runs[[id]] <- list(
     id = id, created = now, protocolId = proto$id,
     play_at = if (is.na(sim$play_after)) NA_real_ else now + sim$play_after,
     paused_at = NA_real_, stopped_at = NA_real_,
-    steps = sim_steps(samples, deck, sim$fail_pattern),
+    steps = sim_steps(samples, deck, sim$fail_pattern, if (isTRUE(sim$plate_reader)) sim_reader_file(sim, samples)),
     deck = deck,
     params = c(
       lapply(names(data$runTimeParameterFiles %||% list()), function(v) {
@@ -276,7 +292,7 @@ sim_create_run <- function(sim, data, now) {
 # Labware and pipettes a protocol loads, read from its source with
 # regular expressions (no Python needed). Falls back to a small default
 # deck when nothing is found.
-sim_deck <- function(source) {
+sim_deck <- function(source, defs = list()) {
   src <- paste(source, collapse = "\n")
   q <- "[\"']([^\"']+)[\"']"
   lw_re <- paste0("load_labware\\(\\s*", q, "\\s*,\\s*", q, "(?:\\s*,\\s*", q, ")?")
@@ -303,11 +319,56 @@ sim_deck <- function(source) {
            displayName = "Destination")
     )
   }
+  labware <- lapply(labware, function(l) {
+    l$definition <- sim_definition(l$loadName, defs)
+    l
+  })
   list(labware = labware, pipettes = pipettes)
 }
 
+# A small labware definition: the custom one sent with the protocol when
+# there is one, else wells and volumes read from the load name.
+sim_definition <- function(load_name, defs = list()) {
+  for (d in defs) if (identical(d$parameters$loadName, load_name)) return(d)
+  n <- suppressWarnings(as.integer(sub("^.*?_(\\d+)_.*$", "\\1", load_name)))
+  layout <- list(`96` = c(8, 12), `384` = c(16, 24), `48` = c(6, 8), `24` = c(4, 6), `12` = c(1, 12), `6` = c(2, 3), `1` = c(1, 1))
+  rc <- layout[[as.character(n %|NA|% 96)]] %||% c(8, 12)
+  wells <- paste0(rep(LETTERS[seq_len(rc[1])], rc[2]), rep(seq_len(rc[2]), each = rc[1]))
+  vol <- volume_from_name(load_name)
+  list(parameters = list(loadName = load_name, isTiprack = grepl("tiprack", load_name)),
+       wells = stats::setNames(lapply(wells, function(w) list(totalLiquidVolume = if (is.na(vol)) NULL else vol)), wells))
+}
+
+sim_analysis <- function(sim, proto) {
+  csv <- sim$files[[proto$csv_id]]
+  samples <- if (is.null(csv)) data.frame() else {
+    utils::read.csv(text = paste(csv$text, collapse = "\n"), check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
+  }
+  deck <- sim_deck(proto$source, proto$labware_defs)
+  steps <- sim_steps(samples, deck, NULL)
+  cmds <- lapply(seq_along(steps), function(i) {
+    s <- steps[[i]]
+    c(list(id = sprintf("analysis-cmd-%d", i), commandType = s$commandType, params = s$params, status = "succeeded"),
+      if (!is.null(s$result)) list(result = s$result))
+  })
+  list(id = paste0(proto$id, "-analysis"), status = "completed", result = "ok", errors = list(),
+       robotType = "OT-3 Standard", pipettes = deck$pipettes,
+       labware = lapply(deck$labware, function(l) l[c("id", "loadName", "location", "displayName")]),
+       modules = list(), commands = cmds, runTimeParameters = list())
+}
+
+# The absorbance file a simulated plate reader writes at the end of a run.
+sim_reader_file <- function(sim, samples) {
+  if (!nrow(samples) || is.null(samples[["Well"]])) return(NULL)
+  id <- sim_id(sim, "file")
+  sim$files[[id]] <- list(name = "plate_reader_absorbance.csv",
+                          text = plate_grid_csv(normalise_well(samples[["Well"]]), seed = sim$n,
+                                                label = "Absorbance 450 nm"))
+  id
+}
+
 # The run's steps, before timing is applied.
-sim_steps <- function(samples, deck, fail_pattern) {
+sim_steps <- function(samples, deck, fail_pattern, reader_file = NULL) {
   lw <- deck$labware
   is_tips <- vapply(lw, function(l) grepl("tiprack", l$loadName), logical(1))
   plates <- lw[!is_tips]
@@ -318,10 +379,11 @@ sim_steps <- function(samples, deck, fail_pattern) {
   step <- function(type, params = list(), result = NULL, fail = NULL) {
     list(commandType = type, params = params, result = result, fail = fail)
   }
+  tip_max <- if (any(is_tips)) volume_from_name(lw[[which(is_tips)[1]]]$loadName) else NA
   out <- c(
     lapply(lw, function(l) step("loadLabware", list(loadName = l$loadName, location = l$location,
                                                     displayName = l$displayName),
-                                result = list(labwareId = l$id))),
+                                result = list(labwareId = l$id, definition = l$definition))),
     list(step("home"))
   )
   tip_wells <- plate_wells(96)
@@ -331,15 +393,25 @@ sim_steps <- function(samples, deck, fail_pattern) {
     vol <- suppressWarnings(as.numeric(r[["Volume (uL)"]] %||% NA))
     if (is.na(vol)) vol <- 50
     fails <- !is.null(fail_pattern) && grepl(fail_pattern, r[["name"]] %||% "", ignore.case = TRUE, perl = TRUE)
+    # Like transfer(): volumes larger than a tip are moved in several trips.
+    trips <- if (is.na(tip_max) || vol <= tip_max) vol else c(rep(tip_max, vol %/% tip_max), vol %% tip_max)
+    trips <- trips[trips > 0]
+    moves <- unlist(lapply(seq_along(trips), function(k) list(
+      step("aspirate", list(pipetteId = pip, labwareId = src, wellName = well, volume = trips[k]),
+           fail = if (fails && k == 1) sprintf("Simulated error: no liquid detected in well %s.", well)),
+      step("dispense", list(pipetteId = pip, labwareId = dst, wellName = well, volume = trips[k]))
+    )), recursive = FALSE)
     out <- c(out, list(
       step("comment", list(message = sprintf("eLabFTW %s: %s (%s uL, %s)", r[["elab_id"]] %||% "", r[["name"]] %||% "", vol, well))),
-      step("pickUpTip", list(pipetteId = pip, labwareId = tips, wellName = tip_wells[i])),
-      step("aspirate", list(pipetteId = pip, labwareId = src, wellName = well, volume = vol),
-           fail = if (fails) sprintf("Simulated error: no liquid detected in well %s.", well)),
-      step("dispense", list(pipetteId = pip, labwareId = dst, wellName = well, volume = vol)),
-      step("dropTipInPlace", list(pipetteId = pip))
-    ))
+      step("pickUpTip", list(pipetteId = pip, labwareId = tips, wellName = tip_wells[i]))),
+      moves,
+      list(step("dropTipInPlace", list(pipetteId = pip)))
+    )
     if (fails) break
+  }
+  if (!is.null(reader_file) && !any(vapply(out, function(s) !is.null(s$fail), logical(1)))) {
+    out <- c(out, list(step("absorbanceReader/read", list(fileName = "plate_reader_absorbance"),
+                            result = list(fileIds = list(reader_file)))))
   }
   out
 }

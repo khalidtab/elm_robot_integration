@@ -30,6 +30,23 @@ eLabFTW experiment                 bridge (R, on the Flex's computer)          F
 - **Inventory** (optional): sample container volumes are lowered by what
   the robot aspirated.
 - **Barcodes:** scan tubes in the picker to tick samples.
+- **Pre-run checks:** duplicate or impossible wells, bad volumes, and the
+  robot's own analysis (pipette and tip ranges, well capacity, enough
+  tips). A problem stops the run, is explained in the experiment and the
+  student gets a comment.
+- **Deck setup sheet:** a deck grid, labware list and plate map in the
+  experiment and as a printable page, before Play.
+- **Custom labware library:** labware definitions kept as eLabFTW
+  Resources and sent to the Flex with the protocols that use them.
+- **Run control from eLabFTW:** statuses *Pause Flex*, *Resume Flex* and
+  *Stop Flex*; every action and milestone is logged as an eLabFTW step
+  while the run goes.
+- **Alerts:** comments (which notify the student) when a run pauses, the
+  door opens, the robot needs help, or the run ends.
+- **After the run:** RFC 3161 timestamp and lock, tips and plates
+  counted down in a *Consumables* category, plate reader values written
+  back to each sample, and a Shiny dashboard (`run_dashboard()`) of runs
+  per student and protocol, failure rates, robot time and tips.
 
 **Tutorial:** `vignette("elmflex-tutorial", package = "elmflex")`, or
 [vignettes/elmflex-tutorial.Rmd](vignettes/elmflex-tutorial.Rmd).
@@ -120,7 +137,8 @@ Then either:
 - **In the picker:** `elmflex::run_picker()`, tick samples, choose the
   protocol, press *Send to robot*.
 
-Within 15 s the run appears on the robot. Check the deck and press **Play**
+Within 15 s the bridge checks the experiment and the run appears on the
+robot. Check the deck against the attached setup sheet and press **Play**
 on the touchscreen (set `bridge_config(auto_play = TRUE)` to skip this).
 The experiment then gets:
 
@@ -130,9 +148,12 @@ The experiment then gets:
 - at the end, the full command log as `flex_run_<id>.json`, a summary line,
   and status *Success* or *Fail*.
 
-If an experiment can't be sent (no protocol linked, two samples in one
-well, robot unreachable), the reason is written into it and it is set to
-*Fail*; fix it and set *Ready for Flex* again.
+If the pre-run checks find a problem (two samples in one well, too much
+liquid for a well, too few tips, ...), the reason is written into the
+experiment and it is set to *Need to be redone*. If it can't be sent for
+another reason (no protocol linked, robot unreachable), it is set to
+*Fail*. Either way, fix it and set *Ready for Flex* again. When the run
+ends, the experiment is timestamped and locked.
 
 ## Not yet checked against real systems
 

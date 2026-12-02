@@ -31,9 +31,12 @@ plate_wells <- function(n) {
 #'
 #' @param cfg A [bridge_config()].
 #' @param exp An experiment record from [elab_experiment()].
-#' @return A list with `protocol_item` (id) and `samples` (data frame).
+#' @param check Stop when two samples share a well. The bridge turns this
+#'   off and reports it with the other pre-run checks instead.
+#' @return A list with `protocol_item` (id), `protocol_title` and `samples`
+#'   (data frame).
 #' @export
-experiment_samples <- function(cfg, exp) {
+experiment_samples <- function(cfg, exp, check = TRUE) {
   ids <- elab_linked_item_ids(exp)
   items <- lapply(ids, function(i) elab_item(cfg, i))
   # The Flex equipment item is linked for traceability; it is not a sample.
@@ -50,14 +53,18 @@ experiment_samples <- function(cfg, exp) {
   }
   list(
     protocol_item = as.integer(items[is_protocol][[1]]$id),
-    samples = samples_table(items[!is_protocol])
+    protocol_title = items[is_protocol][[1]]$title %||% "",
+    samples = samples_table(items[!is_protocol], check = check)
   )
 }
 
 #' Turn eLabFTW item records into a sample data frame
 #' @param items List of item records.
+#' @param check Stop when two samples share a well.
+#' @return A data frame. Its attribute `auto_wells` lists the wells given to
+#'   samples that had none.
 #' @export
-samples_table <- function(items) {
+samples_table <- function(items, check = TRUE) {
   rows <- lapply(items, function(it) {
     c(list(elab_id = as.integer(it$id), name = it$title), extra_fields(it$metadata))
   })
@@ -73,7 +80,8 @@ samples_table <- function(items) {
   free <- setdiff(plate_wells(96), df$Well)
   missing <- is.na(df$Well) | df$Well == ""
   df$Well[missing] <- free[seq_len(sum(missing))]
-  if (anyDuplicated(df$Well)) {
+  attr(df, "auto_wells") <- df$Well[missing]
+  if (check && anyDuplicated(df$Well)) {
     stop("Two samples share a well: ", paste(unique(df$Well[duplicated(df$Well)]), collapse = ", "),
          call. = FALSE)
   }

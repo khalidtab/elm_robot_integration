@@ -41,21 +41,46 @@ flex_upload_csv <- function(cfg, path) {
 #'   with the real sample sheet.
 #' @param param_values Named list of runtime parameter values
 #'   (`variableName = value`), e.g. from [fields_to_params()].
+#' @param labware Paths of custom labware definitions (`.json`) the protocol
+#'   uses. They are sent with it, as the Opentrons App does.
 #' @return The protocol id on the robot.
 #' @export
-flex_upload_protocol <- function(cfg, path, csv_file_id = NULL, param_values = list()) {
-  parts <- list(files = curl::form_file(path, type = "text/x-python"))
+flex_upload_protocol <- function(cfg, path, csv_file_id = NULL, param_values = list(), labware = character()) {
+  # A Python protocol plus 0 or more labware JSON files, all as "files"
+  # (robot-server protocols router).
+  parts <- c(list(files = curl::form_file(path, type = "text/x-python")),
+             stats::setNames(lapply(labware, curl::form_file, type = "application/json"),
+                             rep("files", length(labware))))
   if (length(param_values)) {
     parts$runTimeParameterValues <- as.character(jsonlite::toJSON(param_values, auto_unbox = TRUE))
   }
   if (!is.null(csv_file_id)) {
-    # GUESS: form field name, per robot-server 8.0 docs.
-    parts$runTimeParameterFiles <- jsonlite::toJSON(
+    # Field name checked in the robot-server source (protocols router).
+    parts$runTimeParameterFiles <- as.character(jsonlite::toJSON(
       stats::setNames(list(csv_file_id), cfg$csv_param), auto_unbox = TRUE
-    )
+    ))
   }
   req <- do.call(httr2::req_body_multipart, c(list(flex_req(cfg, "protocols")), parts))
   flex_data(req)$id
+}
+
+#' Wait for the robot's analysis of an uploaded protocol
+#'
+#' The robot analyses a protocol in the background after upload, with the
+#' sample sheet and parameter values it was given.
+#' @param cfg A [bridge_config()].
+#' @param protocol_id From [flex_upload_protocol()].
+#' @param wait Seconds to wait at most.
+#' @param every Seconds between checks.
+#' @return The completed analysis, or `NULL` when it is not ready in time.
+#' @export
+flex_wait_analysis <- function(cfg, protocol_id, wait = cfg$analysis_wait %||% 60, every = 2) {
+  until <- Sys.time() + wait
+  repeat {
+    an <- tryCatch(flex_protocol_analysis(cfg, protocol_id), error = function(e) NULL)
+    if (!is.null(an) || Sys.time() >= until) return(an)
+    Sys.sleep(every)
+  }
 }
 
 #' Create a run (it waits for Play unless `cfg$auto_play`)

@@ -28,13 +28,19 @@ A data frame of what was checked (`what`, `name`, `id`,
 \description{
 Creates, when missing:
 * the experiment statuses the bridge uses (`cfg$status_ready`,
-  `cfg$status_running`, `cfg$status_done`, `cfg$status_failed`);
-* the Resource categories for protocols, samples and equipment;
+  `cfg$status_running`, `cfg$status_done`, `cfg$status_failed`,
+  `cfg$status_fix`, and `cfg$status_pause`, `cfg$status_resume`,
+  `cfg$status_stop` for run control);
+* the Resource categories for protocols, samples, equipment, custom
+  labware and consumables;
 * the bookable "Opentrons Flex" equipment Resource;
 * with `practice = TRUE`, a practice protocol (the example sample
   transfer, imported like any other protocol, so it gets its experiment
-  template) and practice samples with wells, volumes and barcodes. One of
-  them, "Practice sample FAIL", makes a practice run fail on purpose.
+  template), practice samples with wells, volumes and barcodes, and
+  practice consumables (tips and plates) that practice runs count down.
+  "Practice sample FAIL" makes a practice run fail on purpose, and
+  "Practice sample TOO MUCH" (500 uL, more than a well holds) is stopped
+  by the pre-run checks.
 }
 \details{
 Needs an API key of a user who can change the team's statuses and

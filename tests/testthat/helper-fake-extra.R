@@ -24,7 +24,7 @@ sanitize_body <- function(x) {
 # Like eLabFTW list views: no metadata or body.
 list_view <- function(x) lapply(unname(x), function(r) { r$metadata <- NULL; r$body <- NULL; r })
 
-current_uploads <- function(ups) Filter(function(u) is.null(u$latest_upload_id) || u$id == u$latest_upload_id, ups)
+current_uploads <- function(ups) Filter(function(u) is.null(u$state) || u$state == 1L, ups)
 
 fake_elab_extra <- function(w, req, u, parts, verb, body) {
   n <- length(parts)
@@ -34,6 +34,50 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     if (length(hit)) hit[[1]]$title else NULL
   }
 
+  if (parts[1] == "experiments" && n >= 2) {
+    e <- parts[2]
+    if (n == 2 && verb == "PATCH" && !is.null(body$action)) {
+      if (identical(body$action, "timestamp")) {
+        if (isTRUE(w$no_tsa)) return(json_resp(list(description = "No timestamp authority configured."), 400L))
+        w$experiments[[e]]$timestamped <- 1L
+      }
+      if (identical(body$action, "lock")) w$experiments[[e]]$locked <- 1L - as.integer(w$experiments[[e]]$locked %||% 0L)
+      w$actions <- c(w$actions, paste(e, body$action))
+      return(json_resp(w$experiments[[e]]))
+    }
+    # Like eLabFTW: a locked entry takes no more changes, except from whoever
+    # locked it (the bridge), so the bridge has to hold back by itself.
+    if (verb != "GET" && identical(as.integer(w$experiments[[e]]$locked %||% 0L), 1L) && !identical(parts[3], "comments")) {
+      w$locked_writes <- c(w$locked_writes, paste(verb, paste(parts, collapse = "/")))
+    }
+    if (n == 3 && parts[3] == "comments") {
+      w$comments[[e]] <- c(w$comments[[e]], body$comment)
+      return(created(paste0("experiments/", e, "/comments"), new_id(w)))
+    }
+    if (n == 3 && parts[3] == "uploads" && verb == "GET") {
+      ups <- w$uploads[[e]] %||% list()
+      # Like eLabFTW 6.1.1: latest_upload_id is the newest upload of the entity.
+      return(json_resp(lapply(seq_along(ups), function(i) {
+        list(id = 5000 + i, real_name = ups[[i]]$name, state = 1L, latest_upload_id = 5000 + length(ups))
+      })))
+    }
+    if (n == 4 && parts[3] == "uploads" && verb == "GET") {
+      up <- w$uploads[[e]][[as.integer(parts[4]) - 5000]]
+      return(httr2::response(200L, body = charToRaw(paste(up$text, collapse = "\n"))))
+    }
+    if (n == 4 && parts[3] == "experiments_links") {
+      w$experiments[[e]]$experiments_links <- c(w$experiments[[e]]$experiments_links, list(list(entityid = as.integer(parts[4]))))
+      return(json_resp(list(), 201L))
+    }
+  }
+  if (verb == "GET" && !is.null(u$query$extended) && grepl("^extrafield:[^\"]* [^\"]*:", u$query$extended)) {
+    return(json_resp(list(description = "SyntaxError: Expected ':' but ' ' found."), 400L))
+  }
+  if (identical(parts, "experiments") && verb == "GET" && !is.null(u$query$extended)) {
+    m <- regmatches(u$query$extended, regexec('^extrafield:"?([^:"]+)"?:(.*)$', u$query$extended))[[1]]
+    hits <- Filter(function(x) identical(extra_fields(x$metadata)[[m[2]]], m[3]), w$experiments)
+    return(json_resp(unname(hits)))
+  }
   if (identical(parts, c("teams", "current", "experiments_status")) && verb == "POST") {
     id <- new_id(w)
     # Like eLabFTW 6.1.1: the title is ignored on create.
@@ -61,7 +105,7 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     if (n == 1 && verb == "GET") {
       ext <- u$query$extended
       if (!is.null(ext)) {
-        m <- regmatches(ext, regexec("^extrafield:([^:]+):(.*)$", ext))[[1]]
+        m <- regmatches(ext, regexec('^extrafield:"?([^:"]+)"?:(.*)$', ext))[[1]]
         hits <- Filter(function(it) identical(extra_fields(it$metadata)[[m[2]]], m[3]), w$items)
         return(json_resp(list_view(hits)))
       }
@@ -84,7 +128,12 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       key <- parts[2]
       if (n == 3 && verb == "GET") {
         ups <- w$item_uploads[[key]] %||% list()
-        return(json_resp(lapply(ups, function(x) x[c("id", "real_name", "latest_upload_id")])))
+        # Like eLabFTW 6.1.1: a replaced file is archived (state 2) and
+        # latest_upload_id is the newest upload of the whole entity.
+        newest <- max(c(0, vapply(ups, function(x) as.numeric(x$id), 0)))
+        return(json_resp(lapply(ups, function(x) {
+          list(id = x$id, real_name = x$real_name, state = x$state %||% 1L, latest_upload_id = newest)
+        })))
       }
       if (n == 3) {
         w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(upload_record(w, body)))
@@ -97,11 +146,8 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       if (n == 4 && verb == "POST") {
         # eLabFTW keeps the old file in the list; both point to the new one.
         new <- upload_record(w, body)
-        new$latest_upload_id <- new$id
         for (i in seq_along(w$item_uploads[[key]])) {
-          if (w$item_uploads[[key]][[i]]$id == as.integer(parts[4])) {
-            w$item_uploads[[key]][[i]]$latest_upload_id <- new$id
-          }
+          if (w$item_uploads[[key]][[i]]$id == as.integer(parts[4])) w$item_uploads[[key]][[i]]$state <- 2L
         }
         w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(new))
         return(json_resp(list(), 201L))
@@ -177,9 +223,15 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
 
 fake_flex_extra <- function(w, req, u, parts, verb, body) {
   n <- length(parts)
+  if (identical(parts, "protocols") && verb == "POST") {
+    d <- req$body$data
+    w$flex$protocol_files <- vapply(d[names(d) == "files"], function(f) basename(f$path), "")
+    w$flex$protocol_rtp <- body$runTimeParameterFiles
+    return(json_resp(list(data = list(id = "proto-1")), 201L))
+  }
   if (identical(parts, "protocols") && verb == "GET") return(json_resp(list(data = w$flex$protocols %||% list())))
   if (n == 3 && parts[1] == "protocols" && parts[3] == "analyses") {
-    return(json_resp(list(data = list(w$flex$analysis))))
+    return(json_resp(list(data = if (is.null(w$flex$analysis)) list() else list(w$flex$analysis))))
   }
   if (identical(parts, "instruments")) return(json_resp(list(data = w$flex$instruments %||% list())))
   if (identical(parts, "modules")) return(json_resp(list(data = list())))

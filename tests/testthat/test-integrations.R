@@ -189,10 +189,12 @@ test_that("a run from a template carries parameters, books the robot and writes 
   expect_match(exp$body, "P1KS123")
   expect_match(exp$body, "0.10.*-0.20.*0.30")
   expect_match(exp$body, "Recovered by retry")
+  # steps were written while the run went; the first is the student's own
   steps <- vapply(w$steps[[as.character(id)]], `[[`, "", "body")
-  expect_equal(steps, c("10:00 UTC: Deck loaded (1 items).", "10:01 UTC: Start transfer",
-                        "10:05 UTC: Paused: Add lid", "Run succeeded."))
-  expect_true(all(vapply(w$steps[[as.character(id)]], `[[`, TRUE, "finished")))
+  expect_equal(steps, c("Deck checked against the setup sheet, then Play pressed on the robot.",
+                        "Run started on the Flex.", "Deck loaded (1 items).", "Start transfer",
+                        "Protocol paused: Add lid", "Run succeeded."))
+  expect_equal(vapply(w$steps[[as.character(id)]], `[[`, TRUE, "finished"), c(FALSE, rep(TRUE, 5)))
   ups <- vapply(w$uploads[[as.character(id)]], `[[`, "", "name")
   expect_true("absorbance.csv" %in% ups)
 

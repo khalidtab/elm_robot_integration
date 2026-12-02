@@ -8,7 +8,8 @@ flex_simulator(
   play_after = 20,
   step_seconds = 3,
   fail_pattern = "\\\\bFAIL\\\\b",
-  state_file = NULL
+  state_file = NULL,
+  plate_reader = TRUE
 )
 }
 \arguments{
@@ -24,6 +25,10 @@ failed. `NULL` turns this off.}
 
 \item{state_file}{Where runs are remembered, so a restarted bridge can
 keep following a simulated run. `NULL` keeps them in memory only.}
+
+\item{plate_reader}{End each successful run with a simulated plate
+reader read that writes an absorbance file for the samples, so the
+results import can be rehearsed.}
 }
 \value{
 An environment with `handler(req)`, `runs`, `reset()` and

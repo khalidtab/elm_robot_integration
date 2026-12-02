@@ -34,7 +34,26 @@ bridge_config(
   elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
   barcode_field = "Barcode",
   plate_barcode_field = "Plate barcode",
-  verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false"
+  verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
+  status_fix = "Need to be redone",
+  status_pause = "Pause Flex",
+  status_resume = "Resume Flex",
+  status_stop = "Stop Flex",
+  pre_run_checks = TRUE,
+  analysis_wait = 60,
+  deck_sheet = TRUE,
+  labware_category = "Flex labware",
+  labware_dir = default_labware_dir(),
+  sync_labware = TRUE,
+  live_steps = TRUE,
+  max_comment_steps = 20,
+  alerts = TRUE,
+  timestamp_after = TRUE,
+  lock_after = TRUE,
+  track_consumables = TRUE,
+  consumables_category = "Consumables",
+  results_dir = Sys.getenv("ELMFLEX_RESULTS_DIR"),
+  run_log = sub("[^/\\\\\\\\]*$", "runs_log.csv", state_file)
 )
 }
 \arguments{
@@ -110,6 +129,54 @@ Env: `ELABFTW_TZ`, default this computer's zone.}
 
 \item{verify_ssl}{Set `FALSE` for a local eLabFTW with a self-signed
 certificate. Env: `ELABFTW_VERIFY_SSL`.}
+
+\item{status_fix}{Status an experiment gets when the pre-run checks stop
+it (eLabFTW's own "Need to be redone" by default).}
+
+\item{status_pause, status_resume, status_stop}{Statuses a student sets to
+pause, resume or stop a running Flex run from eLabFTW. The bridge acts,
+logs it and sets the status back to `status_running`.}
+
+\item{pre_run_checks}{Check the sample sheet and the robot's analysis
+(wells, volumes, tips) before a run is created; see [prerun_checks()].}
+
+\item{analysis_wait}{Seconds to wait for the robot to analyse the
+protocol with the real sample sheet before checking it.}
+
+\item{deck_sheet}{Attach a printable deck setup sheet and plate map.}
+
+\item{labware_category}{Resource category of the custom labware library.}
+
+\item{labware_dir}{Folder of custom labware definitions to import, see
+[labware_sync()]. Env: `OPENTRONS_LABWARE_DIR`.}
+
+\item{sync_labware}{Import new and changed labware definitions with the
+protocols.}
+
+\item{live_steps}{Add eLabFTW steps while the run goes (start, deck
+loaded, protocol comments, pauses, failures, control actions) rather
+than only at the end.}
+
+\item{max_comment_steps}{At most this many protocol comments become steps.}
+
+\item{alerts}{Leave an eLabFTW comment (which notifies the experiment's
+owner) when a run pauses, needs help, fails, stops or finishes.}
+
+\item{timestamp_after, lock_after}{RFC 3161 timestamp and lock the
+experiment when its run ends. Timestamping needs a timestamp authority
+set up by the eLabFTW sysadmin.}
+
+\item{track_consumables}{Count down tips and labware in the
+`consumables_category` Resources after each run; see
+[consumables_update()].}
+
+\item{consumables_category}{Resource category of consumables.}
+
+\item{results_dir}{Folder the bridge watches for plate reader exports;
+see [results_watch()]. Empty turns it off. Env: `ELMFLEX_RESULTS_DIR`.}
+
+\item{run_log}{CSV file with one row per finished run, read by the
+dashboard ([run_dashboard()]). Default: next to `state_file`.}
 }
 \value{
 A list of class `elmflex_config`.
