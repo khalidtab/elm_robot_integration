@@ -646,10 +646,9 @@ carries on.
   robot-server source, not a robot); the shape of the robot's protocol
   analysis used by the pre-run checks; the data file download path; and
   how output files are reported by commands such as the plate reader's.
-* **eLabFTW:** linking one experiment to another (results experiments)
-  and the plate barcode search on experiments. Comments, lock and
-  timestamp follow the eLabFTW 6.1 API reference and source, but have not
-  been run against your server yet.
+* **eLabFTW:** linking one experiment to another (results experiments).
+  Comments, lock, timestamp, the plate barcode search on experiments and
+  the new statuses were checked against eLabFTW 6.1.1 in practice mode.
 * **Opentrons App:** the custom labware folder location.
 * **Opentrons App:** the folder location on Windows and Linux. The macOS
   location was checked with App 10.1.

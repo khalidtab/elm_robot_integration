@@ -214,9 +214,9 @@ results_match <- function(cfg, file) {
   if (length(m) == 2) return(as.integer(m[2]))
   tokens <- unique(strsplit(tools::file_path_sans_ext(name), "[^A-Za-z0-9-]+")[[1]])
   for (tk in utils::head(tokens[nchar(tokens) >= 4], 6)) {
-    # GUESS: extra-field search works on experiments as it does on items.
+    # Extra-field search on experiments, checked on eLabFTW 6.1.1.
     found <- tryCatch(elab_req(cfg, "experiments") |>
-                        httr2::req_url_query(extended = sprintf("extrafield:%s:%s", cfg$plate_barcode_field, tk)) |>
+                        httr2::req_url_query(extended = extrafield_query(cfg$plate_barcode_field, tk)) |>
                         elab_json(), error = function(e) list())
     if (length(found)) return(as.integer(found[[1]]$id))
   }

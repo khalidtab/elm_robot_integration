@@ -79,13 +79,20 @@ elab_items_in_category <- function(cfg, category) {
 #' @param cfg A [bridge_config()].
 #' @param type `"experiments"`, `"items"` or `"experiments_templates"`.
 #' @param id Entity id.
-#' @param current Only the current version of each file. A replaced file
-#'   stays in the list; its `latest_upload_id` points to the replacement.
+#' @param current Only the current version of each file: archived files
+#'   (a replaced file is archived, `state` 2) are left out, and of several
+#'   files with the same name only the newest is kept. (`latest_upload_id`
+#'   can't be used for this: on eLabFTW 6.1.1 it is the newest upload of
+#'   the whole entity.)
 #' @export
 elab_uploads <- function(cfg, type, id, current = FALSE) {
   ups <- elab_json(elab_req(cfg, type, id, "uploads"))
   if (!current) return(ups)
-  Filter(function(u) is.null(u$latest_upload_id) || identical(as.integer(u$id), as.integer(u$latest_upload_id)), ups)
+  ups <- Filter(function(u) is.null(u$state) || identical(as.integer(u$state), 1L), ups)
+  if (!length(ups)) return(ups)
+  ids <- vapply(ups, function(u) as.integer(u$id %||% 0L), integer(1))
+  ups <- ups[order(ids, decreasing = TRUE)]
+  ups[!duplicated(vapply(ups, function(u) u$real_name %||% "", ""))]
 }
 
 #' @rdname elab_uploads
@@ -262,6 +269,10 @@ set_extra_fields <- function(metadata, fields, group = NULL, drop = NULL) {
   as.character(jsonlite::toJSON(md, auto_unbox = TRUE, null = "null"))
 }
 
+# eLabFTW's extended search. A field name with a space must be quoted, or
+# eLabFTW answers 400 "SyntaxError" (checked on eLabFTW 6.1.1).
+extrafield_query <- function(field, value) sprintf('extrafield:"%s":%s', gsub('"', "", field, fixed = TRUE), value)
+
 #' Find Resources by barcode
 #'
 #' Matches a scanned code against each item's `custom_id`, an extra field
@@ -282,7 +293,7 @@ elab_find_by_barcode <- function(cfg, codes) {
     # The item list carries no extra fields; ask eLabFTW to search them.
     # Checked on eLabFTW 6.1.1.
     found <- elab_req(cfg, "items") |>
-      httr2::req_url_query(extended = sprintf("extrafield:%s:%s", cfg$barcode_field, code)) |>
+      httr2::req_url_query(extended = extrafield_query(cfg$barcode_field, code)) |>
       elab_json()
     if (length(found)) as.integer(found[[1]]$id) else NA_integer_
   }, integer(1))
@@ -373,6 +384,10 @@ elab_link_experiment <- function(cfg, id, other) {
 #' @param exp The experiment record, if already fetched.
 #' @export
 elab_set_experiment_fields <- function(cfg, id, fields, group = NULL, exp = elab_experiment(cfg, id)) {
+  if (elab_is_locked(exp)) stop("Experiment ", id, " is locked.", call. = FALSE)
+  # Keep what the existing definitions say (description, options, ...).
+  old <- parse_metadata(exp$metadata)$extra_fields %||% list()
+  for (n in names(fields)) if (!is.null(old[[n]]) && !is.null(fields[[n]])) fields[[n]] <- utils::modifyList(old[[n]], fields[[n]])
   elab_patch(cfg, "experiments", id,
              fields = list(metadata = set_extra_fields(exp$metadata, fields, group = group)))
 }

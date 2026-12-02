@@ -12,8 +12,9 @@ runs_summary(runs, by = "owner")
 \item{by}{Column to group by, e.g. `"owner"` or `"protocol"`.}
 }
 \value{
-Data frame: runs, succeeded, failed, stopped, failure rate (%),
-  robot hours, tips, per group.
+Data frame: runs, succeeded, failed, stopped, failure rate (%
+  of runs that ran to the end, so stopped runs are not counted), stop
+  rate (% of all runs), robot hours, tips, per group.
 }
 \description{
 Summary tables of finished runs

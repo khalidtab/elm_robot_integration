@@ -101,12 +101,12 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
       note("sample", samples[k], id, "created")
     }
 
-    have <- vapply(Filter(function(i) identical(i$category_title, cfg$consumables_category), elab_items(cfg)),
-                   function(i) i$title %||% "", "")
+    cons_items <- Filter(function(i) identical(i$category_title, cfg$consumables_category), elab_items(cfg))
+    have <- vapply(cons_items, function(i) i$title %||% "", "")
     for (cons in practice_consumables()) {
       hit <- which(have == cons$title)
       if (length(hit)) {
-        note("consumable", cons$title, NA, "exists")
+        note("consumable", cons$title, cons_items[[hit[1]]]$id, "exists")
         next
       }
       id <- elab_create_item(cfg, cfg$consumables_category, cons$title, list(

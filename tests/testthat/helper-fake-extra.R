@@ -24,7 +24,7 @@ sanitize_body <- function(x) {
 # Like eLabFTW list views: no metadata or body.
 list_view <- function(x) lapply(unname(x), function(r) { r$metadata <- NULL; r$body <- NULL; r })
 
-current_uploads <- function(ups) Filter(function(u) is.null(u$latest_upload_id) || u$id == u$latest_upload_id, ups)
+current_uploads <- function(ups) Filter(function(u) is.null(u$state) || u$state == 1L, ups)
 
 fake_elab_extra <- function(w, req, u, parts, verb, body) {
   n <- length(parts)
@@ -45,9 +45,10 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       w$actions <- c(w$actions, paste(e, body$action))
       return(json_resp(w$experiments[[e]]))
     }
-    # Like eLabFTW: a locked entry takes no more changes (comments still go in).
+    # Like eLabFTW: a locked entry takes no more changes, except from whoever
+    # locked it (the bridge), so the bridge has to hold back by itself.
     if (verb != "GET" && identical(as.integer(w$experiments[[e]]$locked %||% 0L), 1L) && !identical(parts[3], "comments")) {
-      return(json_resp(list(description = "This entity is locked."), 403L))
+      w$locked_writes <- c(w$locked_writes, paste(verb, paste(parts, collapse = "/")))
     }
     if (n == 3 && parts[3] == "comments") {
       w$comments[[e]] <- c(w$comments[[e]], body$comment)
@@ -55,7 +56,10 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     }
     if (n == 3 && parts[3] == "uploads" && verb == "GET") {
       ups <- w$uploads[[e]] %||% list()
-      return(json_resp(lapply(seq_along(ups), function(i) list(id = 5000 + i, real_name = ups[[i]]$name))))
+      # Like eLabFTW 6.1.1: latest_upload_id is the newest upload of the entity.
+      return(json_resp(lapply(seq_along(ups), function(i) {
+        list(id = 5000 + i, real_name = ups[[i]]$name, state = 1L, latest_upload_id = 5000 + length(ups))
+      })))
     }
     if (n == 4 && parts[3] == "uploads" && verb == "GET") {
       up <- w$uploads[[e]][[as.integer(parts[4]) - 5000]]
@@ -66,8 +70,11 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       return(json_resp(list(), 201L))
     }
   }
+  if (verb == "GET" && !is.null(u$query$extended) && grepl("^extrafield:[^\"]* [^\"]*:", u$query$extended)) {
+    return(json_resp(list(description = "SyntaxError: Expected ':' but ' ' found."), 400L))
+  }
   if (identical(parts, "experiments") && verb == "GET" && !is.null(u$query$extended)) {
-    m <- regmatches(u$query$extended, regexec("^extrafield:([^:]+):(.*)$", u$query$extended))[[1]]
+    m <- regmatches(u$query$extended, regexec('^extrafield:"?([^:"]+)"?:(.*)$', u$query$extended))[[1]]
     hits <- Filter(function(x) identical(extra_fields(x$metadata)[[m[2]]], m[3]), w$experiments)
     return(json_resp(unname(hits)))
   }
@@ -98,7 +105,7 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     if (n == 1 && verb == "GET") {
       ext <- u$query$extended
       if (!is.null(ext)) {
-        m <- regmatches(ext, regexec("^extrafield:([^:]+):(.*)$", ext))[[1]]
+        m <- regmatches(ext, regexec('^extrafield:"?([^:"]+)"?:(.*)$', ext))[[1]]
         hits <- Filter(function(it) identical(extra_fields(it$metadata)[[m[2]]], m[3]), w$items)
         return(json_resp(list_view(hits)))
       }
@@ -121,7 +128,12 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       key <- parts[2]
       if (n == 3 && verb == "GET") {
         ups <- w$item_uploads[[key]] %||% list()
-        return(json_resp(lapply(ups, function(x) x[c("id", "real_name", "latest_upload_id")])))
+        # Like eLabFTW 6.1.1: a replaced file is archived (state 2) and
+        # latest_upload_id is the newest upload of the whole entity.
+        newest <- max(c(0, vapply(ups, function(x) as.numeric(x$id), 0)))
+        return(json_resp(lapply(ups, function(x) {
+          list(id = x$id, real_name = x$real_name, state = x$state %||% 1L, latest_upload_id = newest)
+        })))
       }
       if (n == 3) {
         w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(upload_record(w, body)))
@@ -134,11 +146,8 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
       if (n == 4 && verb == "POST") {
         # eLabFTW keeps the old file in the list; both point to the new one.
         new <- upload_record(w, body)
-        new$latest_upload_id <- new$id
         for (i in seq_along(w$item_uploads[[key]])) {
-          if (w$item_uploads[[key]][[i]]$id == as.integer(parts[4])) {
-            w$item_uploads[[key]][[i]]$latest_upload_id <- new$id
-          }
+          if (w$item_uploads[[key]][[i]]$id == as.integer(parts[4])) w$item_uploads[[key]][[i]]$state <- 2L
         }
         w$item_uploads[[key]] <- c(w$item_uploads[[key]], list(new))
         return(json_resp(list(), 201L))

@@ -49,6 +49,10 @@ bridge_control <- function(cfg, exp_id, action = c("pause", "resume", "stop"), s
   key <- as.character(exp_id)
   st <- state[[key]]
   exp <- elab_experiment(cfg, exp_id)
+  if (elab_is_locked(exp)) {
+    note_lock(exp_id, "nobody: the experiment is locked")
+    return(state)
+  }
   who <- elab_edit_lock(cfg, exp_id, exp)
   if (!is.na(who)) {
     note_lock(exp_id, who)

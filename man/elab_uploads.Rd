@@ -19,8 +19,11 @@ elab_replace_upload(cfg, type, id, upload_id, path, comment = "")
 
 \item{id}{Entity id.}
 
-\item{current}{Only the current version of each file. A replaced file
-stays in the list; its `latest_upload_id` points to the replacement.}
+\item{current}{Only the current version of each file: archived files
+(a replaced file is archived, `state` 2) are left out, and of several
+files with the same name only the newest is kept. (`latest_upload_id`
+can't be used for this: on eLabFTW 6.1.1 it is the newest upload of
+the whole entity.)}
 
 \item{path}{Local file.}
 

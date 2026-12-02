@@ -107,10 +107,11 @@ server <- function(input, output, session) {
                                      col = c(col_ok, col_fail, col_stop)))
   output$by_protocol <- renderPlot({
     r <- shown()
-    if (!nrow(r)) return(bars(integer(), "Failure rate per protocol (%)", "%"))
+    if (!nrow(r)) return(bars(integer(), "Failed runs per protocol (%)", "%"))
     s <- runs_summary(r, "protocol")
-    v <- stats::setNames(s$failure_rate, sprintf("%s (n=%d)", s$protocol, s$runs))
-    bars(sort(v), "Failed or stopped runs per protocol (%)", "% of runs", col = col_fail)
+    s <- s[!is.na(s$failure_rate), ]
+    v <- stats::setNames(s$failure_rate, sprintf("%s (n=%d)", s$protocol, s$succeeded + s$failed))
+    bars(sort(v), "Failed runs per protocol (%, stopped runs not counted)", "% of finished runs", col = col_fail)
   })
   week <- function(r) format(as.Date(r$started), "%Y-%W")
   output$per_week <- renderPlot({

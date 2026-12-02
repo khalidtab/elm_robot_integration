@@ -92,12 +92,18 @@ elab_set_status <- function(cfg, id, title) {
 }
 
 #' Append HTML to the end of an experiment's body
+#'
+#' Refuses (an error) when the experiment is locked.
 #' @param cfg A [bridge_config()].
 #' @param id Experiment id.
 #' @param html HTML fragment to add.
 #' @export
 elab_append_body <- function(cfg, id, html) {
-  body <- elab_experiment(cfg, id)$body %||% ""
+  exp <- elab_experiment(cfg, id)
+  # eLabFTW lets whoever locked an entry keep writing to it, and the
+  # bridge locks finished runs: never change one after that.
+  if (identical(as.integer(exp$locked %||% 0L), 1L)) stop("Experiment ", id, " is locked.", call. = FALSE)
+  body <- exp$body %||% ""
   elab_patch_experiment(cfg, id, list(body = paste0(body, html)))
 }
 

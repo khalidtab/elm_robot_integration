@@ -17,6 +17,10 @@
 #' @export
 bridge_submit <- function(cfg, exp_id, state = list()) {
   exp <- elab_experiment(cfg, exp_id)
+  if (elab_is_locked(exp)) {
+    message(sprintf("[%s] experiment %s is locked; not sent. Duplicate it to run again.", format(Sys.time()), exp_id))
+    return(state)
+  }
   # Nothing reaches the robot or the experiment while someone has it open
   # in edit mode; it is retried on the next pass.
   who <- elab_edit_lock(cfg, exp_id, exp)

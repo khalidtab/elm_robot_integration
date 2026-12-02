@@ -14,7 +14,11 @@ test_that("a finished experiment is timestamped, then locked, and takes no more 
   expect_equal(exp$status_title, "Success")
   expect_equal(s$w$actions, c("100 timestamp", "100 lock"))
   expect_equal(exp$locked, 1L)
-  expect_error(elab_append_body(cfg, 100, "<p>late</p>"), "403|Forbidden|locked")
+  # eLabFTW would let the bridge (the locker) write; the bridge refuses itself
+  expect_error(elab_append_body(cfg, 100, "<p>late</p>"), "locked")
+  s$w$experiments[["100"]]$status_title <- "Stop Flex"
+  suppressMessages(bridge_tick(cfg))
+  expect_null(s$w$locked_writes)
   f <- extra_fields(exp$metadata)
   expect_equal(f[["Outcome"]], "succeeded")
   expect_equal(f[["Tips used"]], "2")
@@ -132,5 +136,34 @@ test_that("finished runs are logged and summarised for the dashboard", {
   expect_equal(runs$protocol, "Transfer protocol")
   sm <- runs_summary(runs, "protocol")
   expect_equal(sm$failure_rate, 100)
+  # stopped runs are not failures
+  runs <- rbind(runs, transform(runs, outcome = "stopped"), transform(runs, outcome = "succeeded"))
+  sm <- runs_summary(runs, "protocol")
+  expect_equal(c(sm$failure_rate, sm$stop_rate), c(50, 33.3))
   expect_equal(nrow(runs_summary(runs_log(path = tempfile()), "owner")), 0)
+})
+
+test_that("only current uploads are used although latest_upload_id names the newest of all", {
+  w <- fake_world()
+  httr2::local_mocked_responses(fake_handler(w))
+  cfg <- test_cfg()
+  suppressMessages(bridge_tick(cfg)) # sample sheet, then deck sheet
+  expect_equal(nrow(elmflex:::sample_sheet_of(cfg, 100)), 2)
+  ups <- elab_uploads(cfg, "experiments", 100, current = TRUE)
+  expect_length(ups, 2)
+})
+
+test_that("barcode searches quote field names with spaces", {
+  expect_equal(elmflex:::extrafield_query("Plate barcode", "P1"), 'extrafield:"Plate barcode":P1')
+})
+
+test_that("writing run fields keeps the field's own description", {
+  w <- fake_world()
+  w$experiments[["100"]]$metadata <- set_extra_fields(NULL, list(
+    "Plate barcode" = list(type = "text", value = "", description = "Scan the plate")))
+  httr2::local_mocked_responses(fake_handler(w))
+  elab_set_experiment_fields(test_cfg(), 100, list("Plate barcode" = list(type = "text", value = "PL1")))
+  f <- elmflex:::parse_metadata(w$experiments[["100"]]$metadata)$extra_fields[["Plate barcode"]]
+  expect_equal(f$value, "PL1")
+  expect_equal(f$description, "Scan the plate")
 })

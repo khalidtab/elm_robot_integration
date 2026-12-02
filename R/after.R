@@ -136,20 +136,24 @@ tidy_runs <- function(d) {
 #' Summary tables of finished runs
 #' @param runs From [runs_log()] or [runs_from_elab()].
 #' @param by Column to group by, e.g. `"owner"` or `"protocol"`.
-#' @return Data frame: runs, succeeded, failed, stopped, failure rate (%),
-#'   robot hours, tips, per group.
+#' @return Data frame: runs, succeeded, failed, stopped, failure rate (%
+#'   of runs that ran to the end, so stopped runs are not counted), stop
+#'   rate (% of all runs), robot hours, tips, per group.
 #' @export
 runs_summary <- function(runs, by = "owner") {
   if (!nrow(runs)) {
     return(data.frame(group = character(), runs = integer(), succeeded = integer(), failed = integer(), stopped = integer(),
-                      failure_rate = numeric(), hours = numeric(), tips = numeric()))
+                      failure_rate = numeric(), stop_rate = numeric(), hours = numeric(), tips = numeric()))
   }
   g <- split(runs, runs[[by]])
   out <- do.call(rbind, lapply(names(g), function(k) {
     d <- g[[k]]
     data.frame(group = k, runs = nrow(d), succeeded = sum(d$outcome == "succeeded"), failed = sum(d$outcome == "failed"),
                stopped = sum(d$outcome == "stopped"),
-               failure_rate = round(100 * mean(d$outcome != "succeeded"), 1),
+               failure_rate = if (any(d$outcome %in% c("succeeded", "failed"))) {
+                 round(100 * sum(d$outcome == "failed") / sum(d$outcome %in% c("succeeded", "failed")), 1)
+               } else NA_real_,
+               stop_rate = round(100 * mean(d$outcome == "stopped"), 1),
                hours = round(sum(d$minutes, na.rm = TRUE) / 60, 2), tips = sum(d$tips, na.rm = TRUE),
                stringsAsFactors = FALSE)
   }))

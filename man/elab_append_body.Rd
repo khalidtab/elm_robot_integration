@@ -14,5 +14,5 @@ elab_append_body(cfg, id, html)
 \item{html}{HTML fragment to add.}
 }
 \description{
-Append HTML to the end of an experiment's body
+Refuses (an error) when the experiment is locked.
 }
