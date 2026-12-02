@@ -1,0 +1,119 @@
+# Thin client for the Opentrons Flex robot HTTP API (robot software 8.x).
+# Over USB the Flex is reachable on the same port as over Ethernet/Wi-Fi.
+# Lines marked GUESS still need checking against a real robot.
+
+flex_req <- function(cfg, ...) {
+  httr2::request(cfg$flex_url) |>
+    httr2::req_url_path_append(...) |>
+    httr2::req_headers(`Opentrons-Version` = "*") |>
+    httr2::req_user_agent("elmflex") |>
+    httr2::req_timeout(60)
+}
+
+flex_data <- function(req) {
+  httr2::resp_body_json(httr2::req_perform(req), simplifyVector = FALSE)$data
+}
+
+#' Check the robot is reachable
+#' @param cfg A [bridge_config()].
+#' @return The `/health` record (robot name, software version, ...).
+#' @export
+flex_health <- function(cfg) {
+  httr2::resp_body_json(httr2::req_perform(flex_req(cfg, "health")), simplifyVector = FALSE)
+}
+
+#' Upload a CSV data file for a runtime parameter
+#' @param cfg A [bridge_config()].
+#' @param path Local CSV.
+#' @return The data file id on the robot.
+#' @export
+flex_upload_csv <- function(cfg, path) {
+  flex_req(cfg, "dataFiles") |>
+    httr2::req_body_multipart(file = curl::form_file(path, type = "text/csv")) |>
+    flex_data() |>
+    (\(d) d$id)()
+}
+
+#' Upload a Python protocol
+#' @param cfg A [bridge_config()].
+#' @param path Local `.py` file.
+#' @param csv_file_id Optional data file id so the robot analyses the protocol
+#'   with the real sample sheet.
+#' @return The protocol id on the robot.
+#' @export
+flex_upload_protocol <- function(cfg, path, csv_file_id = NULL) {
+  parts <- list(files = curl::form_file(path, type = "text/x-python"))
+  if (!is.null(csv_file_id)) {
+    # GUESS: form field name, per robot-server 8.0 docs.
+    parts$runTimeParameterFiles <- jsonlite::toJSON(
+      stats::setNames(list(csv_file_id), cfg$csv_param), auto_unbox = TRUE
+    )
+  }
+  req <- do.call(httr2::req_body_multipart, c(list(flex_req(cfg, "protocols")), parts))
+  flex_data(req)$id
+}
+
+#' Create a run (it waits for Play unless `cfg$auto_play`)
+#' @param cfg A [bridge_config()].
+#' @param protocol_id From [flex_upload_protocol()].
+#' @param csv_file_id From [flex_upload_csv()].
+#' @return The run id.
+#' @export
+flex_create_run <- function(cfg, protocol_id, csv_file_id) {
+  body <- list(data = list(
+    protocolId = protocol_id,
+    runTimeParameterFiles = stats::setNames(list(csv_file_id), cfg$csv_param)
+  ))
+  run_id <- flex_req(cfg, "runs") |>
+    httr2::req_body_json(body, auto_unbox = TRUE) |>
+    flex_data() |>
+    (\(d) d$id)()
+  if (isTRUE(cfg$auto_play)) flex_run_action(cfg, run_id, "play")
+  run_id
+}
+
+#' Send a run action (play, pause, stop)
+#' @param cfg A [bridge_config()].
+#' @param run_id Run id.
+#' @param action One of `"play"`, `"pause"`, `"stop"`.
+#' @export
+flex_run_action <- function(cfg, run_id, action = c("play", "pause", "stop")) {
+  action <- match.arg(action)
+  flex_req(cfg, "runs", run_id, "actions") |>
+    httr2::req_body_json(list(data = list(actionType = action)), auto_unbox = TRUE) |>
+    httr2::req_perform()
+  invisible(TRUE)
+}
+
+#' Get a run's current state
+#' @param cfg A [bridge_config()].
+#' @param run_id Run id.
+#' @export
+flex_run <- function(cfg, run_id) flex_data(flex_req(cfg, "runs", run_id))
+
+#' Get a run's commands
+#' @param cfg A [bridge_config()].
+#' @param run_id Run id.
+#' @param from Index (0-based) of the first command to fetch, so a poller
+#'   only downloads what it has not seen.
+#' @param page Page size.
+#' @return List of command records, oldest first.
+#' @export
+flex_run_commands <- function(cfg, run_id, from = 0, page = 200) {
+  out <- list()
+  cursor <- from
+  repeat {
+    resp <- flex_req(cfg, "runs", run_id, "commands") |>
+      httr2::req_url_query(cursor = cursor, pageLength = page) |>
+      httr2::req_perform() |>
+      httr2::resp_body_json(simplifyVector = FALSE)
+    out <- c(out, resp$data)
+    total <- resp$meta$totalLength %||% (from + length(out))
+    if (!length(resp$data) || from + length(out) >= total) break
+    cursor <- from + length(out)
+  }
+  out
+}
+
+# Run states the robot will not leave on its own.
+flex_terminal_states <- c("succeeded", "failed", "stopped")

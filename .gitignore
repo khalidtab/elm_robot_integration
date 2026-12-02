@@ -1,0 +1,7 @@
+.Renviron
+.Rhistory
+.RData
+.Rproj.user
+*.Rcheck
+elmflex_*.tar.gz
+bridge_state.rds
