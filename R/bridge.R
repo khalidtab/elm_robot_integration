@@ -20,9 +20,10 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
   utils::write.csv(sel$samples, csv, row.names = FALSE, na = "")
   protocol <- elab_download_item_file(cfg, sel$protocol_item, "\\.py$", dir)
 
+  params <- fields_to_params(exp$metadata)
   csv_id <- flex_upload_csv(cfg, csv)
-  protocol_id <- flex_upload_protocol(cfg, protocol, csv_id)
-  run_id <- flex_create_run(cfg, protocol_id, csv_id)
+  protocol_id <- flex_upload_protocol(cfg, protocol, csv_id, params)
+  run_id <- flex_create_run(cfg, protocol_id, csv_id, params)
 
   elab_add_tag(cfg, exp_id, paste0("flex-run:", run_id))
   elab_upload(cfg, exp_id, csv, "Sample sheet sent to the Flex")
@@ -31,11 +32,48 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
     "<h2>Opentrons Flex run</h2>",
     log_line(sprintf("Run %s created with protocol %s and %d samples. %s",
                      run_id, basename(protocol), nrow(sel$samples), next_step)),
+    if (length(params)) {
+      paste0("<h3>Parameters</h3>", html_table(data.frame(
+        Parameter = names(params), Value = vapply(params, format_param, ""), stringsAsFactors = FALSE
+      )))
+    },
+    plate_barcode_html(cfg, exp),
     html_table(sel$samples)
   ))
+
+  st <- list(run_id = run_id, status = "idle", seen = 0L, done = 0L,
+             samples = sel$samples[, c("elab_id", "Well")])
+  if (isTRUE(cfg$equipment)) {
+    eq <- tryCatch({
+      state <- ensure_equipment(cfg, state)
+      eq_id <- state$.meta$equipment_id
+      if (!eq_id %in% elab_linked_item_ids(exp)) elab_link_item(cfg, "experiments", exp_id, eq_id)
+      if (isTRUE(cfg$book_robot)) {
+        st$event_start <- Sys.time()
+        st$event_id <- elab_book(cfg, eq_id, st$event_start, st$event_start + cfg$booking_minutes * 60,
+                                 sprintf("Experiment %s: %s", exp_id, exp$title %||% ""))
+      }
+      eq_id
+    }, error = function(e) {
+      message(sprintf("[%s] experiment %s: equipment/booking skipped: %s", format(Sys.time()), exp_id, conditionMessage(e)))
+      NULL
+    })
+    st$equipment_id <- eq
+  }
   elab_set_status(cfg, exp_id, cfg$status_running)
 
-  state[[as.character(exp_id)]] <- list(run_id = run_id, status = "idle", seen = 0L, done = 0L)
+  state[[as.character(exp_id)]] <- st
+  state
+}
+
+plate_barcode_html <- function(cfg, exp) {
+  code <- extra_fields(exp$metadata)[[cfg$plate_barcode_field]]
+  if (is.null(code) || is.na(code) || !nzchar(code)) return("")
+  sprintf("<p>Destination plate barcode: <strong>%s</strong></p>", html_escape(code))
+}
+
+ensure_equipment <- function(cfg, state) {
+  if (is.null(state$.meta$equipment_id)) state$.meta$equipment_id <- flex_equipment_item(cfg)
   state
 }
 
@@ -96,11 +134,13 @@ bridge_poll <- function(cfg, exp_id, state = list(), progress_every = 25L) {
 
 bridge_finish <- function(cfg, exp_id, st, run) {
   log_path <- file.path(tempdir(), sprintf("flex_run_%s.json", st$run_id))
+  commands <- flex_run_commands(cfg, st$run_id)
   jsonlite::write_json(
-    list(run = run, commands = flex_run_commands(cfg, st$run_id)),
+    list(run = run, commands = commands),
     log_path, auto_unbox = TRUE, pretty = TRUE, null = "null"
   )
   elab_upload(cfg, exp_id, log_path, "Full Opentrons Flex run log")
+  write_run_record(cfg, exp_id, st$run_id, run, commands, st)
 
   errs <- vapply(run$errors %||% list(), function(e) e$detail %||% e$errorType %||% "", "")
   ok <- identical(run$status, "succeeded")
@@ -108,13 +148,24 @@ bridge_finish <- function(cfg, exp_id, st, run) {
     "Run %s %s after %d steps.%s", st$run_id, run$status, st$done,
     if (length(errs)) paste0(" Errors: ", paste(errs, collapse = "; ")) else ""
   )))
+  if (!is.null(st$event_id)) {
+    tryCatch(elab_end_booking(cfg, st$event_id, st$event_start %||% (Sys.time() - 3600)),
+             error = function(e) message("Booking not shortened: ", conditionMessage(e)))
+  }
+  if (!is.null(st$equipment_id)) {
+    tryCatch(equipment_log(cfg, st$equipment_id, sprintf(
+      "Experiment %s, run %s: %s after %d steps.%s", exp_id, st$run_id, run$status, st$done,
+      if (length(errs)) paste0(" Errors: ", paste(errs, collapse = "; ")) else ""
+    )), error = function(e) message("Equipment history not updated: ", conditionMessage(e)))
+  }
   elab_set_status(cfg, exp_id, if (ok) cfg$status_done else cfg$status_failed)
 }
 
 #' One pass of the bridge
 #'
-#' Sends every experiment in `cfg$status_ready` to the robot, then updates
-#' every experiment in `cfg$status_running`. Errors on one experiment are
+#' Imports new or changed protocols and refreshes the Flex equipment item
+#' when due, sends every experiment in `cfg$status_ready` to the robot, then
+#' updates every experiment in `cfg$status_running`. Errors on one experiment are
 #' written to that experiment and do not stop the others.
 #'
 #' @param cfg A [bridge_config()].
@@ -122,6 +173,7 @@ bridge_finish <- function(cfg, exp_id, st, run) {
 #' @export
 bridge_tick <- function(cfg) {
   state <- if (file.exists(cfg$state_file)) readRDS(cfg$state_file) else list()
+  state <- bridge_housekeeping(cfg, state)
 
   for (exp in elab_experiments_with_status(cfg, cfg$status_ready)) {
     state <- tryCatch(
@@ -145,6 +197,42 @@ bridge_tick <- function(cfg) {
   }
   saveRDS(state, cfg$state_file)
   invisible(state)
+}
+
+# Periodic jobs that are not tied to one experiment: protocol import and
+# the robot status snapshot. Failures are logged and retried next time.
+bridge_housekeeping <- function(cfg, state, now = Sys.time()) {
+  meta <- state$.meta %||% list()
+  due <- function(last, secs) is.null(last) || as.numeric(difftime(now, last, units = "secs")) >= secs
+  if (isTRUE(cfg$equipment)) {
+    state <- tryCatch(ensure_equipment(cfg, state), error = function(e) {
+      message("Flex equipment item not ready: ", conditionMessage(e))
+      state
+    })
+    meta <- state$.meta %||% list()
+    if (!is.null(meta$equipment_id) && due(meta$last_snapshot, cfg$snapshot_every * 3600)) {
+      ok <- tryCatch({
+        equipment_snapshot(cfg, meta$equipment_id, since = meta$last_snapshot %||% (now - 86400))
+        TRUE
+      }, error = function(e) {
+        message("Robot snapshot failed: ", conditionMessage(e))
+        FALSE
+      })
+      if (ok) meta$last_snapshot <- now
+    }
+  }
+  if (isTRUE(cfg$sync_protocols) && due(meta$last_sync, cfg$sync_every)) {
+    ok <- tryCatch({
+      protocol_sync(cfg, equipment_id = meta$equipment_id)
+      TRUE
+    }, error = function(e) {
+      message("Protocol import failed: ", conditionMessage(e))
+      FALSE
+    })
+    if (ok) meta$last_sync <- now
+  }
+  state$.meta <- meta
+  state
 }
 
 #' Run the bridge until interrupted

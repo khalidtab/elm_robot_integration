@@ -4,7 +4,14 @@
 \alias{elab_prepare_experiment}
 \title{Create an experiment, link items to it and mark it ready for the robot}
 \usage{
-elab_prepare_experiment(cfg, title, protocol_item, sample_items, ready = TRUE)
+elab_prepare_experiment(
+  cfg,
+  title,
+  protocol_item,
+  sample_items,
+  ready = TRUE,
+  template = protocol_template_id(cfg, protocol_item)
+)
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
@@ -17,6 +24,10 @@ elab_prepare_experiment(cfg, title, protocol_item, sample_items, ready = TRUE)
 
 \item{ready}{If `TRUE`, set the status to `cfg$status_ready` so the bridge
 picks it up on its next pass.}
+
+\item{template}{Experiment template id to start from, so the experiment
+gets the protocol's parameter fields. Default: the template made for
+this protocol by [protocol_sync()], if any.}
 }
 \value{
 The new experiment id.

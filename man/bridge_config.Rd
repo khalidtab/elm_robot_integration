@@ -17,6 +17,23 @@ bridge_config(
   csv_param = "samples",
   auto_play = FALSE,
   state_file = "bridge_state.rds",
+  protocols_dir = default_protocols_dir(),
+  sync_protocols = TRUE,
+  sync_every = 300,
+  make_templates = TRUE,
+  run_record = TRUE,
+  output_files = TRUE,
+  equipment = TRUE,
+  equipment_category = "Equipment",
+  equipment_title = "Opentrons Flex",
+  snapshot_every = 24,
+  book_robot = TRUE,
+  booking_minutes = 60,
+  update_inventory = FALSE,
+  sample_labware = "Samples",
+  elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
+  barcode_field = "Barcode",
+  plate_barcode_field = "Plate barcode",
   verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false"
 )
 }
@@ -47,6 +64,49 @@ item is a sample.}
 operator to press Play on the robot touchscreen.}
 
 \item{state_file}{Where the bridge remembers what it already logged.}
+
+\item{protocols_dir}{Folder scanned for protocols to import into eLabFTW
+(see [protocol_sync()]). Default: the Opentrons App's protocol folder.
+Env: `OPENTRONS_PROTOCOLS_DIR`.}
+
+\item{sync_protocols}{Import new and changed protocols every
+`sync_every` seconds.}
+
+\item{sync_every}{Seconds between protocol imports.}
+
+\item{make_templates}{Keep an experiment template per protocol.}
+
+\item{run_record}{Write a run summary and steps into the experiment.}
+
+\item{output_files}{Attach files the run wrote on the robot.}
+
+\item{equipment}{Keep a Flex equipment Resource up to date and link it to
+each experiment.}
+
+\item{equipment_category, equipment_title}{Category and title of that
+Resource.}
+
+\item{snapshot_every}{Hours between robot status snapshots.}
+
+\item{book_robot}{Book the equipment Resource in the eLabFTW scheduler for
+each run.}
+
+\item{booking_minutes}{Length of a new booking; it is shortened to the
+real end time when the run finishes.}
+
+\item{update_inventory}{Subtract aspirated volumes from the samples'
+eLabFTW containers after a run (off by default).}
+
+\item{sample_labware}{Label, load name or slot of the sample labware in
+the protocol, used by the inventory update.}
+
+\item{elab_tz}{Time zone of the eLabFTW server. eLabFTW ignores UTC
+offsets in booking times, so they are sent as wall time in this zone.
+Env: `ELABFTW_TZ`, default this computer's zone.}
+
+\item{barcode_field}{Extra field holding a sample's barcode.}
+
+\item{plate_barcode_field}{Experiment extra field for a plate barcode.}
 
 \item{verify_ssl}{Set `FALSE` for a local eLabFTW with a self-signed
 certificate. Env: `ELABFTW_VERIFY_SSL`.}

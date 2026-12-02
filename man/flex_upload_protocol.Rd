@@ -4,7 +4,7 @@
 \alias{flex_upload_protocol}
 \title{Upload a Python protocol}
 \usage{
-flex_upload_protocol(cfg, path, csv_file_id = NULL)
+flex_upload_protocol(cfg, path, csv_file_id = NULL, param_values = list())
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
@@ -13,6 +13,9 @@ flex_upload_protocol(cfg, path, csv_file_id = NULL)
 
 \item{csv_file_id}{Optional data file id so the robot analyses the protocol
 with the real sample sheet.}
+
+\item{param_values}{Named list of runtime parameter values
+(`variableName = value`), e.g. from [fields_to_params()].}
 }
 \value{
 The protocol id on the robot.
