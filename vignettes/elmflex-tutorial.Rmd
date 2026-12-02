@@ -1,0 +1,383 @@
+---
+title: "Tutorial: running the Opentrons Flex from eLabFTW"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Tutorial: running the Opentrons Flex from eLabFTW}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(eval = FALSE, comment = "#>")
+```
+
+This tutorial walks through the whole integration. By the end, you will
+have done the following:
+
+1. Written a Flex protocol in the Opentrons App and seen it appear in
+   eLabFTW by itself, with its parameters, versions and a ready-made
+   experiment template.
+2. Started a run from eLabFTW, either by setting an experiment's status or
+   from the sample picker with a barcode scanner.
+3. Got back a full record of the run in the experiment: progress, steps,
+   instruments and serial numbers, labware offsets, errors, output files
+   and the complete log.
+4. Got a bookable "Opentrons Flex" equipment page in eLabFTW that tracks
+   the robot's instruments, calibration and errors.
+5. Optionally, had the samples' stored volumes reduced by what the robot
+   used.
+
+Everything below runs on **the computer the Flex is plugged into by
+USB**. We call it the *bridge computer*. The bridge is an R process that
+talks to eLabFTW's API and to the robot's HTTP API. It is the only piece
+that needs installing.
+
+```
+ Opentrons App ──protocol files──▶ ┌──────────────┐ ──Resources, templates──▶ eLabFTW
+                                   │    bridge    │ ◀──"Ready for Flex"──────
+ Opentrons Flex ◀──run, CSV──────  │ (R, every    │ ──progress, steps, files▶
+                ──status, log────▶ │  15 seconds) │ ──bookings, robot status▶
+                                   └──────────────┘
+```
+
+## 1. One-time setup
+
+### eLabFTW
+
+Use the Admin panel for these steps:
+
+1. **Experiment statuses.** Add *Ready for Flex* and *Running on Flex*.
+   *Success* and *Fail* exist by default. These four statuses drive the
+   bridge.
+2. **Resource categories.** You don't need to create any. The bridge
+   creates *Flex protocol* and *Equipment* the first time it needs them.
+   If you already use other names, pass them to `bridge_config()` (see
+   section 9).
+3. **Samples.** These are Resources in any category, for example
+   *Sample*. The bridge uses these extra fields when they are present:
+   - `Well`: where the sample sits on the source plate, for example `A1`.
+     Samples without one fill A1, B1, … H12 in order.
+   - `Barcode`: a code you can scan in the picker (section 5).
+   - Any other field, such as `Volume (uL)`, becomes a column of the sample
+     sheet that the protocol can read.
+   - For the inventory update (section 8), give the sample a **container**
+     with a volume unit (µL, mL or L) in its *Containers* section.
+4. **API key.** Go to User panel > API keys and create a key with
+   read/write access.
+
+### The bridge computer
+
+```{r}
+install.packages(c("httr2", "jsonlite", "shiny", "DT", "remotes"))
+remotes::install_github("khalidtab/elm_robot_integration")
+```
+
+Put the settings in `~/.Renviron`. You can open it with
+`usethis::edit_r_environ()`.
+
+```
+ELABFTW_URL=https://your-elabftw
+ELABFTW_API_KEY=xxxx
+FLEX_HOST=169.254.x.x          # robot address on the USB link (Opentrons App > Devices > robot > Networking)
+# ELABFTW_VERIFY_SSL=false     # only for a local eLabFTW with a self-signed certificate
+# OPENTRONS_PROTOCOLS_DIR=...  # only if your Opentrons App keeps protocols elsewhere
+```
+
+Restart R and check that the bridge can reach both systems:
+
+```{r}
+library(elmflex)
+cfg <- bridge_config()
+cfg                      # the settings, with the API key hidden
+flex_health(cfg)$name    # the robot answers
+length(elab_items(cfg))  # eLabFTW answers
+local_protocols()        # protocols the Opentrons App has on this computer
+```
+
+`local_protocols()` lists one row per protocol imported into the Opentrons
+App, along with the App's own analysis of each. If the list is empty
+although the App has protocols, point `OPENTRONS_PROTOCOLS_DIR` to the App's
+protocol folder. By default this is
+`~/Library/Application Support/Opentrons/protocols` on macOS,
+`%APPDATA%/Opentrons/protocols` on Windows and
+`~/.config/Opentrons/protocols` on Linux. You can also point it to any
+folder where you keep `.py` protocols.
+
+## 2. Write a protocol that talks to eLabFTW
+
+A protocol needs one thing to work with the bridge: a CSV runtime
+parameter called `samples`, which receives the sample sheet. Every other
+runtime parameter becomes an eLabFTW field that you can change per
+experiment. Give the sample labware the label `Samples` if you want
+inventory updates.
+
+```python
+from opentrons import protocol_api
+
+metadata = {"protocolName": "Serum transfer", "author": "Khaled"}
+requirements = {"robotType": "Flex", "apiLevel": "2.20"}
+
+def add_parameters(parameters: protocol_api.Parameters):
+    parameters.add_csv_file(variable_name="samples", display_name="Sample sheet")
+    parameters.add_float(variable_name="volume", display_name="Sample volume",
+                         default=50, minimum=1, maximum=200, unit="uL")
+    parameters.add_bool(variable_name="mix", display_name="Mix after", default=True)
+
+def run(protocol: protocol_api.ProtocolContext):
+    rows = protocol.params.samples.parse_as_csv()
+    header, data = rows[0], [r for r in rows[1:] if any(r)]
+    col = {name: i for i, name in enumerate(header)}
+    tips = protocol.load_labware("opentrons_flex_96_tiprack_200ul", "B2")
+    source = protocol.load_labware("nest_96_wellplate_200ul_flat", "C2", "Samples")
+    dest = protocol.load_labware("nest_96_wellplate_200ul_flat", "D2", "Destination")
+    protocol.load_trash_bin("A3")
+    pip = protocol.load_instrument("flex_1channel_1000", "left", tip_racks=[tips])
+    protocol.comment("Transferring samples")
+    for r in data:
+        well = r[col["Well"]]
+        pip.transfer(protocol.params.volume, source[well], dest[well],
+                     mix_after=(3, 20) if protocol.params.mix else None)
+    protocol.pause("Seal the destination plate")
+```
+
+The sample sheet has the columns `elab_id`, `name` and `Well`, plus one
+column for each extra field of the samples. `protocol.comment()` and
+`protocol.pause()` messages turn into steps in the experiment (section 6),
+so use them to mark the milestones of a run.
+
+## 3. Start the bridge
+
+```{r}
+elmflex::bridge_run()
+```
+
+Leave this running in an R session or in a terminal:
+
+```
+Rscript -e 'source(system.file("scripts/run_bridge.R", package = "elmflex"))'
+```
+
+Every 15 seconds the bridge does four things:
+
+* imports new or changed protocols (at most every 5 minutes, see
+  `sync_every`),
+* refreshes the robot's status page in eLabFTW (once a day, see
+  `snapshot_every`),
+* sends experiments that are *Ready for Flex* to the robot,
+* writes progress of running experiments back to eLabFTW.
+
+## 4. Protocols appear in eLabFTW
+
+Import `serum.py` into the Opentrons App as usual. Within 5 minutes,
+eLabFTW shows a new Resource *Serum transfer* in the *Flex protocol*
+category. It contains the following:
+
+* the protocol file as an attachment,
+* a summary of pipettes, labware with slots, modules, and runtime
+  parameters (read from the App's analysis, or from the robot's if the
+  file has already been sent to it),
+* read-only fields: *Protocol file*, *MD5*, *Version* and *Robot type*,
+* a *Flex parameters* group with one field per runtime parameter, set to
+  its default,
+* a *Versions* list.
+
+**Edit the protocol and re-import it into the App.** On the next pass,
+the attachment is replaced. eLabFTW keeps the previous file under the
+attachment's history. *Version* goes up by one, and a line is added to
+*Versions*. An unchanged file is never re-imported.
+
+To import right away instead of waiting:
+
+```{r}
+protocol_sync(cfg)
+#>        file item  action version
+#> 1  serum.py  412 created       1
+```
+
+### Templates
+
+For each protocol, the bridge also creates an **experiment template**
+called *Flex: Serum transfer*. The template comes with the following:
+
+* a link to the protocol Resource and to the Flex equipment Resource,
+* the protocol's parameter fields,
+* a *Plate barcode* field,
+* short instructions.
+
+When the protocol gains or loses a parameter, the template follows.
+
+## 5. Start a run
+
+You can start a run in two ways. Both end with the robot waiting for you
+to press **Play**.
+
+### A. From eLabFTW (status trigger)
+
+1. Create an experiment from the template *Flex: Serum transfer*.
+2. Link the sample Resources. Leave the protocol link that the template
+   added.
+3. Change the parameters if needed, for example *Sample volume* = 30.
+   Optionally scan the plate barcode into *Plate barcode*.
+4. Set the status to **Ready for Flex**.
+
+Within 15 seconds the run is on the robot. Check the deck and press Play
+on the touchscreen.
+
+### B. From the picker, with a barcode scanner
+
+```{r}
+elmflex::run_picker()
+```
+
+1. Pick the protocol and type a title.
+2. Click in *Scan barcodes* and scan the tubes. Any keyboard-style USB
+   scanner works with 1D or QR codes. A code matches a sample by its
+   eLabFTW custom id, its `Barcode` field or its title. Click
+   *Tick scanned samples*. You can also tick rows by hand.
+3. Click *Send to robot*.
+
+The picker creates the experiment from the protocol's template, so it gets
+the parameter fields too, with default values. It then links the samples
+and sets *Ready for Flex*.
+
+From a script, the same thing is one call:
+
+```{r}
+ids <- elab_find_by_barcode(cfg, c("TUBE-0001", "TUBE-0002"))
+elab_prepare_experiment(cfg, "Serum plate 7", protocol_item = 412, sample_items = ids)
+```
+
+## 6. What the experiment records
+
+**When the run is created:**
+
+* the run id as a tag (`flex-run:<id>`),
+* the sample sheet as an attachment,
+* a table of the parameter values sent to the robot, the plate barcode
+  and the sample table in the body,
+* a link to the Flex equipment Resource and a booking for it in the
+  scheduler (section 7).
+
+**While it runs:** a timestamped line in the body for every robot status
+change, every failed step, and every 25 steps.
+
+**When it ends:**
+
+* **Run summary:** the outcome, the run time, the number of steps, the
+  tips used, and the total volume aspirated and dispensed.
+* **Instruments:** the pipettes and gripper with their **serial numbers**
+  and the date each was last calibrated.
+* **Parameters:** the values the robot actually used.
+* **Labware** and **labware position offsets:** the x, y and z offset
+  applied in each slot.
+* **Errors**, including ones recovered from during the run.
+* **Steps:** eLabFTW steps for deck loading, each `protocol.comment()` (up
+  to 20), each pause with its message, each failed command and the
+  outcome. They are ticked off, with times.
+* **Output files:** files the run wrote on the robot, such as Absorbance
+  Plate Reader results, are attached.
+* The full command log as `flex_run_<id>.json`.
+* The status *Success* or *Fail*.
+
+If the experiment couldn't be sent (no protocol linked, two samples in one
+well, robot unreachable), the bridge writes the reason into it and sets
+*Fail*. Fix the problem and set *Ready for Flex* again.
+
+## 7. The Flex equipment Resource
+
+The bridge keeps one Resource, *Opentrons Flex* in the *Equipment*
+category, that describes the robot. It is refreshed once a day (see
+`snapshot_every`).
+
+* **Fields:** robot name, serial number, software version, left and right
+  pipettes and gripper (model and serial number), modules, *Uncalibrated
+  instruments*, and the time of the last check.
+* **Body:** tables of instruments with their calibration dates, modules
+  and deck fixtures, followed by a **Run history** line for every run
+  (experiment, outcome, errors).
+* **Attachments:** a `flex_errors_<date>.log` file with the error and
+  warning lines from the robot's log since the last snapshot, only when
+  there are any.
+* **Scheduler:** the Resource is bookable. Each run books it from the
+  moment the run is created, for `booking_minutes` (default 60). The
+  booking is shortened to the real end time when the run finishes. Team
+  members can book the robot ahead in eLabFTW's scheduler as with any
+  equipment.
+
+To refresh the page now:
+
+```{r}
+equipment_snapshot(cfg, flex_equipment_item(cfg))
+```
+
+## 8. Inventory (optional)
+
+This feature is off by default because it changes stock levels. Turn it
+on with:
+
+```{r}
+cfg <- bridge_config(update_inventory = TRUE, sample_labware = "Samples")
+bridge_run(cfg)
+```
+
+After a run, the bridge adds up every successful aspirate from the
+labware labelled `Samples`. You can also identify that labware by its load
+name or deck slot. The bridge matches each well to the sample placed
+there, and lowers the sample's first container that has a volume unit by
+that amount. The experiment gets an *Inventory updated* table showing
+the volume used, the quantity before and the quantity after. Samples
+without a volume container are listed as unchanged.
+
+To check what would be subtracted before turning it on, run:
+
+```{r}
+cmds <- flex_run_commands(cfg, "<run id>")
+aspirated_by_well(cmds, "Samples")
+```
+
+## 9. Settings
+
+Every setting is an argument of `bridge_config()`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `status_ready`, `status_running`, `status_done`, `status_failed` | Ready for Flex, Running on Flex, Success, Fail | Statuses that drive the bridge |
+| `protocol_category` | Flex protocol | Category for protocol Resources |
+| `csv_param` | samples | Name of the CSV runtime parameter |
+| `auto_play` | `FALSE` | Start runs without pressing Play |
+| `protocols_dir` | App folder | Where protocols are imported from |
+| `sync_protocols`, `sync_every` | `TRUE`, 300 s | Protocol import |
+| `make_templates` | `TRUE` | One experiment template per protocol |
+| `run_record`, `output_files` | `TRUE`, `TRUE` | Run summary and steps; robot output files |
+| `equipment`, `equipment_category`, `equipment_title` | `TRUE`, Equipment, Opentrons Flex | Flex equipment Resource |
+| `snapshot_every` | 24 h | Robot status refresh |
+| `book_robot`, `booking_minutes` | `TRUE`, 60 | Scheduler bookings |
+| `update_inventory`, `sample_labware` | `FALSE`, Samples | Inventory update |
+| `barcode_field`, `plate_barcode_field` | Barcode, Plate barcode | Barcode fields |
+
+For example, to run only the original bridge without the extra features:
+
+```{r}
+bridge_run(bridge_config(sync_protocols = FALSE, equipment = FALSE,
+                         run_record = FALSE, output_files = FALSE))
+```
+
+## 10. Not yet checked against real systems
+
+The package is tested end to end against in-memory copies of both APIs.
+The core bridge has also been run against eLabFTW 6.1.1. The calls below
+follow the published API references but have not yet been run against a
+real system. They are marked `GUESS` in the code. Each one fails safely:
+the bridge writes a note into the experiment, or prints a message, and
+carries on.
+
+* **Flex:** how CSV and parameter values are passed when uploading a
+  protocol; the data file download path; and how output files are reported
+  by commands such as the plate reader's.
+* **Opentrons App:** the protocol folder layout (`<key>/src`,
+  `<key>/analysis`).
+* **eLabFTW:** replacing an attachment; ticking steps; creating and
+  shortening bookings; the `is_bookable` field; the container endpoints.
+
+If one of these fails, the message names the call, which makes the fix
+small.

@@ -14,6 +14,26 @@ eLabFTW experiment                 bridge (R, on the Flex's computer)          F
  status "Success" / "Fail"
 ```
 
+**Also included:**
+
+- **Protocol import:** protocols imported into the Opentrons App appear in
+  eLabFTW as versioned Resources (file attached, pipettes, labware and
+  parameters summarised). Each runtime parameter becomes an extra field.
+- **Templates:** each protocol gets an experiment template. Parameter
+  values set in the experiment are sent to the robot.
+- **Run record:** the run time, tips and volumes, instrument serial
+  numbers and calibration dates, labware offsets, recovered errors,
+  eLabFTW steps, and robot output files such as plate reader results.
+- **Flex equipment Resource:** bookable in the scheduler and booked by
+  each run. It shows instruments, calibration dates, deck fixtures, run
+  history and error lines from the robot log.
+- **Inventory** (optional): sample container volumes are lowered by what
+  the robot aspirated.
+- **Barcodes:** scan tubes in the picker to tick samples.
+
+**Tutorial:** `vignette("elmflex-tutorial", package = "elmflex")`, or
+[vignettes/elmflex-tutorial.Rmd](vignettes/elmflex-tutorial.Rmd).
+
 ## One-time setup
 
 **eLabFTW** (Admin panel):
@@ -88,8 +108,9 @@ well, robot unreachable), the reason is written into it and it is set to
 The eLabFTW side has been run end to end against eLabFTW 6.1.1 with a mock
 robot. The Flex side follows the robot-server 8.x docs and is
 tested against in-memory fakes (`tests/testthat/helper-fake.R`). Spots
-marked `GUESS` in the code still need confirming on a real Flex: how CSV
-runtime parameter files are passed when uploading a protocol.
+marked `GUESS` in the code still need confirming against real systems.
+They are listed at the end of the tutorial. Each one fails safely: the
+bridge logs the problem and carries on.
 
 ## Development
 
