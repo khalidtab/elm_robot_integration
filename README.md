@@ -85,11 +85,11 @@ well, robot unreachable), the reason is written into it and it is set to
 
 ## Not yet checked against real systems
 
-The code follows the eLabFTW 5.x API v2 and robot-server 8.x docs and is
+The eLabFTW side has been run end to end against eLabFTW 6.1.1 with a mock
+robot. The Flex side follows the robot-server 8.x docs and is
 tested against in-memory fakes (`tests/testthat/helper-fake.R`). Spots
-marked `GUESS` in the code need confirming on a real eLabFTW and Flex:
-the status list endpoint, the item-link endpoint, and how CSV runtime
-parameter files are passed when uploading a protocol.
+marked `GUESS` in the code still need confirming on a real Flex: how CSV
+runtime parameter files are passed when uploading a protocol.
 
 ## Development
 

@@ -92,6 +92,8 @@ fake_handler <- function(w) {
         return(json_resp(list(), 201L))
       }
       if (parts[3] == "items_links") {
+        # Real eLabFTW answers 400 "Incorrect content-type header" without a JSON body.
+        if (is.null(req$body)) return(json_resp(list(description = "Incorrect content-type header."), 400L))
         w$experiments[[e]]$items_links <- c(w$experiments[[e]]$items_links, list(list(entityid = as.integer(parts[4]))))
         return(json_resp(list(), 201L))
       }

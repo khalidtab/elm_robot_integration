@@ -1,5 +1,5 @@
 # Thin client for the eLabFTW REST API v2.
-# Endpoint shapes follow the eLabFTW 5.x API docs. Lines marked GUESS still
+# Checked end to end against eLabFTW 6.1.1. Lines marked GUESS still
 # need checking against a running instance.
 
 elab_req <- function(cfg, ...) {
@@ -65,7 +65,7 @@ elab_linked_item_ids <- function(exp) {
 #' @param title Status title.
 #' @export
 elab_status_id <- function(cfg, title) {
-  # GUESS: "current" as team id; on older versions use your numeric team id.
+  # "current" as team id works on eLabFTW 6.1.1; older versions may need the numeric id.
   sts <- elab_json(elab_req(cfg, "teams", "current", "experiments_status"))
   hit <- Filter(function(s) identical(s$title, title), sts)
   if (!length(hit)) {
@@ -167,9 +167,10 @@ elab_prepare_experiment <- function(cfg, title, protocol_item, sample_items, rea
   id <- as.integer(sub(".*/", "", httr2::resp_header(resp, "Location")))
   elab_patch_experiment(cfg, id, list(title = title))
   for (item in c(protocol_item, sample_items)) {
-    # GUESS: link endpoint name as of eLabFTW 5.x.
+    # eLabFTW rejects a body-less POST here ("Incorrect content-type header"),
+    # so send an empty JSON object. Checked on eLabFTW 6.1.1.
     elab_req(cfg, "experiments", id, "items_links", item) |>
-      httr2::req_method("POST") |>
+      httr2::req_body_json(stats::setNames(list(), character())) |>
       httr2::req_perform()
   }
   if (ready) elab_set_status(cfg, id, cfg$status_ready)
