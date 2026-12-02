@@ -203,7 +203,7 @@ test_that("a run from a template carries parameters, books the robot and writes 
 
   expect_equal(w$events[[1]]$patch$target, "datetime")
   expect_equal(w$events[[1]]$patch$start, w$events[[1]]$start)
-  expect_false(grepl("[+-]\\d{4}$", w$events[[1]]$start)) # wall time, no offset
+  expect_match(w$events[[1]]$start, "^\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d$") # wall time eLabFTW accepts
   eq <- w$items[[as.character(eq$id)]]
   expect_match(eq$body, sprintf("Experiment %s, run run-1: succeeded", id))
 })

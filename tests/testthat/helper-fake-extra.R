@@ -144,6 +144,10 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     return(json_resp(list()))
   }
 
+  bad_date <- function(x) grepl("^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d$", x %||% "")
+  if (parts[1] %in% c("events", "event") && verb %in% c("POST", "PATCH") && (bad_date(body$start) || bad_date(body$end))) {
+    return(json_resp(list(description = "Could not understand date format!"), 400L))
+  }
   if (parts[1] == "events" && verb == "POST") {
     id <- new_id(w)
     w$events[[as.character(id)]] <- c(list(item = as.integer(parts[2])), body)

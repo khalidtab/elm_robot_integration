@@ -205,9 +205,11 @@ elab_set_container_qty <- function(cfg, item_id, container_id, qty) {
   elab_patch(cfg, "items", item_id, "containers", container_id, fields = list(qty_stored = qty))
 }
 
-# eLabFTW drops any UTC offset and stores the wall time as if it were in
-# the server's time zone, so send wall time in that zone.
-elab_time <- function(cfg, t) format(t, "%Y-%m-%dT%H:%M:%S", tz = cfg$elab_tz %||% "")
+# eLabFTW ignores any UTC offset and stores the wall time as if it were in
+# the server's time zone, so send wall time in that zone. It rejects
+# "YYYY-MM-DDTHH:MM:SS" without an offset but accepts this form (checked on
+# eLabFTW 6.1.1).
+elab_time <- function(cfg, t) format(t, "%Y-%m-%d %H:%M:%S", tz = cfg$elab_tz %||% "")
 
 # ---- extra fields ----------------------------------------------------------
 
