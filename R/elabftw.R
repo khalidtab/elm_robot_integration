@@ -199,3 +199,66 @@ protocol_template_id <- function(cfg, protocol_item) {
   }
   NA_integer_
 }
+
+# ---- edit locks --------------------------------------------------------------
+# eLabFTW locks an entry while its owner has it open in edit mode; every
+# write by someone else then fails with 400 "This entry is being edited by
+# <name>" (seen on eLabFTW 6.1.1, lock lasts up to 42 min). The bridge
+# checks for the lock before it starts writing, so a locked experiment is
+# simply retried on the next pass instead of being half-written.
+
+#' Who has an experiment open in edit mode
+#'
+#' Tries a harmless write (the experiment's own title) and reads eLabFTW's
+#' answer.
+#' @param cfg A [bridge_config()].
+#' @param id Experiment id.
+#' @param exp The experiment record, if already fetched.
+#' @return The name of whoever holds the lock, or `NA` when the bridge can
+#'   write.
+#' @export
+elab_edit_lock <- function(cfg, id, exp = elab_experiment(cfg, id)) {
+  resp <- elab_req(cfg, "experiments", id) |>
+    httr2::req_method("PATCH") |>
+    httr2::req_body_json(list(title = exp$title %||% ""), auto_unbox = TRUE) |>
+    httr2::req_error(is_error = function(r) FALSE) |>
+    httr2::req_perform()
+  if (httr2::resp_status(resp) < 400) return(NA_character_)
+  who <- lock_holder(elab_error_text(resp))
+  if (is.na(who)) httr2::resp_check_status(resp)
+  who
+}
+
+elab_error_text <- function(resp) {
+  if (is.null(resp)) return("")
+  txt <- tryCatch(httr2::resp_body_string(resp), error = function(e) "")
+  d <- tryCatch(jsonlite::fromJSON(txt)$description, error = function(e) NULL)
+  if (is.character(d)) d else txt
+}
+
+lock_holder <- function(text) {
+  if (!grepl("being edited", text %||% "", ignore.case = TRUE)) return(NA_character_)
+  who <- trimws(sub("[.!]*\\s*$", "", sub("(?is).*being edited by\\s*", "", text, perl = TRUE)))
+  if (nzchar(who) && !grepl("being edited", who, ignore.case = TRUE)) who else "someone"
+}
+
+# Is this error eLabFTW refusing a write because of an edit lock?
+is_lock_error <- function(e) {
+  !is.na(lock_holder(paste(conditionMessage(e), elab_error_text(tryCatch(e$resp, error = function(x) NULL)))))
+}
+
+# Say "waiting for X" once per experiment per lock, not on every pass.
+lock_notes <- new.env()
+note_lock <- function(exp_id, who) {
+  key <- as.character(exp_id)
+  if (!identical(lock_notes[[key]], who)) {
+    message(sprintf("[%s] experiment %s: waiting for %s to leave edit mode (eLabFTW locks an entry while it is being edited).",
+                    format(Sys.time()), exp_id, who))
+    assign(key, who, envir = lock_notes)
+  }
+  invisible()
+}
+clear_lock_note <- function(exp_id) {
+  key <- as.character(exp_id)
+  if (exists(key, envir = lock_notes, inherits = FALSE)) rm(list = key, envir = lock_notes)
+}

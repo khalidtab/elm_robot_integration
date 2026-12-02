@@ -12,6 +12,14 @@
 #' @export
 bridge_submit <- function(cfg, exp_id, state = list()) {
   exp <- elab_experiment(cfg, exp_id)
+  # Nothing reaches the robot or the experiment while someone has it open
+  # in edit mode; it is retried on the next pass.
+  who <- elab_edit_lock(cfg, exp_id, exp)
+  if (!is.na(who)) {
+    note_lock(exp_id, who)
+    return(state)
+  }
+  clear_lock_note(exp_id)
   sel <- experiment_samples(cfg, exp)
 
   dir <- tempfile("elmflex-")
@@ -102,6 +110,16 @@ bridge_poll <- function(cfg, exp_id, state = list(), progress_every = 25L) {
   }
 
   run <- flex_run(cfg, st$run_id)
+  if (run$status %in% flex_terminal_states) {
+    # The end of a run writes several things; make sure all of them can be
+    # written before starting, so none is repeated on a retry.
+    who <- elab_edit_lock(cfg, exp_id)
+    if (!is.na(who)) {
+      note_lock(exp_id, who)
+      return(state)
+    }
+    clear_lock_note(exp_id)
+  }
   cmds <- flex_run_commands(cfg, st$run_id, from = st$seen)
   finished <- vapply(cmds, function(c) c$status %in% c("succeeded", "failed"), logical(1))
   # Only move past commands that have finished, so a step that is still
@@ -187,7 +205,9 @@ bridge_tick <- function(cfg) {
     state <- tryCatch(
       bridge_submit(cfg, exp$id, state),
       error = function(e) {
-        report_error(cfg, exp$id, "Could not send to the Flex", e)
+        # Locked between the check and a later write: try again next pass.
+        if (is_lock_error(e)) note_lock(exp$id, lock_holder(elab_error_text(e$resp)) %|NA|% "someone")
+        else report_error(cfg, exp$id, "Could not send to the Flex", e)
         state
       }
     )
@@ -198,7 +218,8 @@ bridge_tick <- function(cfg) {
       error = function(e) {
         # Polling errors are usually the robot being unreachable for a moment;
         # log locally and try again next tick rather than failing the experiment.
-        message(sprintf("[%s] experiment %s: %s", format(Sys.time()), exp$id, conditionMessage(e)))
+        if (is_lock_error(e)) note_lock(exp$id, lock_holder(elab_error_text(e$resp)) %|NA|% "someone")
+        else message(sprintf("[%s] experiment %s: %s", format(Sys.time()), exp$id, conditionMessage(e)))
         state
       }
     )
@@ -275,6 +296,8 @@ bridge_run <- function(cfg = bridge_config(), every = 15, simulator = NULL, tick
   message("elmflex bridge: eLabFTW ", cfg$elab_url, " <-> Flex ", cfg$flex_url, ". Ctrl+C to stop.")
   loop()
 }
+
+`%|NA|%` <- function(x, y) if (length(x) != 1 || is.na(x)) y else x
 
 report_error <- function(cfg, exp_id, what, e) {
   message(sprintf("[%s] experiment %s: %s", format(Sys.time()), exp_id, conditionMessage(e)))

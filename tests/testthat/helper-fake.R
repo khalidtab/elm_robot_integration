@@ -56,6 +56,11 @@ fake_handler <- function(w) {
     if (u$hostname == "elab.test") {
       parts <- parts[-(1:2)] # api, v2
       w$log <- c(w$log, paste(verb, paste(parts, collapse = "/")))
+      # Like eLabFTW: an entry open in edit mode by its owner refuses writes.
+      if (parts[1] == "experiments" && length(parts) >= 2 && verb != "GET" && !is.null(w$locked[[parts[2]]])) {
+        return(json_resp(list(code = 400L, message = "Bad Request",
+                              description = paste0("This entry is being edited by ", w$locked[[parts[2]]], ".")), 400L))
+      }
       extra <- fake_elab_extra(w, req, u, parts, verb, body)
       if (!is.null(extra)) return(extra)
       if (identical(parts, c("teams", "current", "experiments_status"))) return(json_resp(w$statuses))
