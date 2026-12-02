@@ -14,6 +14,8 @@ The analysis (list) or `NULL`.
 }
 \description{
 Starts from `path` and walks back through older analyses in the same
-folder, skipping ones that failed (`result` other than `"ok"`, or
-errors listed).
+folder, skipping ones that failed. An analysis that only stopped because
+a runtime parameter has no value (every protocol with a CSV parameter,
+result `"parameter-value-required"`) is used: it lists the parameters,
+though not the deck.
 }

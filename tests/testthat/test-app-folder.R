@@ -71,3 +71,65 @@ test_that("a failed analysis is not used for the protocol summary", {
   expect_equal(info$name, "Broken")
   expect_equal(nrow(info$labware), 0)
 })
+
+needs_params_analysis <- function() {
+  list(
+    result = "parameter-value-required", robotType = "OT-3 Standard",
+    config = list(protocolType = "python", apiVersion = list(2, 20)),
+    metadata = list(protocolName = "Serum transfer"),
+    errors = list(list(errorType = "RuntimeParameterRequired", errorCode = "4010")),
+    labware = list(), pipettes = list(), modules = list(),
+    runTimeParameters = list(
+      list(displayName = "Sample sheet", variableName = "samples", type = "csv_file"),
+      list(displayName = "Sample volume", variableName = "volume", type = "float", default = 50, min = 1, max = 200)
+    )
+  )
+}
+
+test_that("an analysis waiting for the sample sheet still gives the parameters", {
+  dir <- tempfile("protocols-9.1-plus-")
+  p <- file.path(dir, "uuid-2")
+  dir.create(file.path(p, "src"), recursive = TRUE)
+  dir.create(file.path(p, "analysis"))
+  writeLines("metadata = {'protocolName': 'Serum transfer'}", file.path(p, "src", "serum.py"))
+  jsonlite::write_json(needs_params_analysis(), file.path(p, "analysis", "1.json"), auto_unbox = TRUE)
+
+  lp <- local_protocols(dir)
+  an <- read_app_analysis(lp$analysis)
+  expect_equal(an$result, "parameter-value-required")
+  info <- protocol_info(lp$file, an)
+  expect_true(info$deck_pending)
+  expect_named(params_to_fields(info$params), "Sample volume")
+  expect_match(elmflex:::protocol_body(info), "filled in after the first run")
+})
+
+test_that("the first run fills in the protocol's deck", {
+  w <- fake_world()
+  info <- protocol_info(local({
+    f <- tempfile(fileext = ".py"); writeLines("x", f); f
+  }), needs_params_analysis())
+  w$items[["10"]]$body <- elmflex:::protocol_body(info, "<p>v1</p>")
+  w$experiments[["100"]]$items_links <- list(list(entityid = 10), list(entityid = 11), list(entityid = 12))
+  httr2::local_mocked_responses(fake_handler(w))
+  cfg <- test_cfg()
+  bridge_tick(cfg)
+  w$flex$status <- "succeeded"
+  w$flex$commands <- list(cmd("home"))
+  w$flex$run_extra <- list(
+    pipettes = list(list(id = "p1", mount = "left", pipetteName = "flex_1channel_1000")),
+    modules = list(list(id = "m1", model = "heaterShakerModuleV1", location = list(slotName = "D1"))),
+    labware = list(
+      list(id = "a", loadName = "opentrons_96_flat_bottom_adapter", location = list(moduleId = "m1")),
+      list(id = "s", loadName = "nest_96_wellplate_200ul_flat", displayName = "Samples", location = list(labwareId = "a"))
+    )
+  )
+  bridge_tick(cfg)
+  body <- w$items[["10"]]$body
+  expect_false(grepl("filled in after the first run", body, fixed = TRUE))
+  expect_match(body, "flex_1channel_1000")
+  expect_match(body, "<td>D1</td><td>nest_96_wellplate_200ul_flat</td><td>Samples</td>", fixed = TRUE)
+  expect_match(body, "heaterShakerModuleV1")
+  expect_match(body, "Sample volume.*Versions.*v1")
+  # a second run leaves it alone
+  expect_false(protocol_backfill_deck(cfg, 10, list(id = "run-2")))
+})

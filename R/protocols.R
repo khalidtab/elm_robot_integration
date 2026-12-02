@@ -81,8 +81,10 @@ local_protocols <- function(dir = default_protocols_dir()) {
 #' Read the newest usable App analysis
 #'
 #' Starts from `path` and walks back through older analyses in the same
-#' folder, skipping ones that failed (`result` other than `"ok"`, or
-#' errors listed).
+#' folder, skipping ones that failed. An analysis that only stopped because
+#' a runtime parameter has no value (every protocol with a CSV parameter,
+#' result `"parameter-value-required"`) is used: it lists the parameters,
+#' though not the deck.
 #' @param path Newest analysis file, from [local_protocols()].
 #' @return The analysis (list) or `NULL`.
 #' @export
@@ -91,13 +93,22 @@ read_app_analysis <- function(path) {
   files <- list.files(dirname(path), pattern = "\\.json$", full.names = TRUE)
   for (f in files[order(file.mtime(files), files, decreasing = TRUE)]) {
     an <- tryCatch(jsonlite::read_json(f, simplifyVector = FALSE), error = function(e) NULL)
-    if (analysis_ok(an)) return(an)
+    if (!identical(analysis_state(an), "failed")) return(an)
   }
   NULL
 }
 
-analysis_ok <- function(an) {
-  !is.null(an) && identical(an$result %||% "ok", "ok") && !length(an$errors)
+# "ok", "needs-params" (stopped for want of a parameter value, typically
+# the CSV sample sheet: parameters listed, deck empty) or "failed".
+analysis_state <- function(an) {
+  if (is.null(an)) return("failed")
+  codes <- vapply(an$errors %||% list(), function(e) as.character(e$errorCode %||% e$errorType %||% ""), "")
+  param_only <- length(codes) && all(codes %in% c("4010", "RuntimeParameterRequired"))
+  result <- an$result %||% "ok"
+  if (identical(result, "parameter-value-required") || (identical(result, "not-ok") && param_only)) return("needs-params")
+  if (identical(result, "ok") && !length(codes)) return("ok")
+  if (param_only) return("needs-params")
+  "failed"
 }
 
 # Deck slot of a labware or module location. A location can be a slot, a
@@ -135,7 +146,8 @@ protocol_info <- function(file, analysis = NULL) {
     m <- regmatches(src, regexec(sprintf("[\"']%s[\"']\\s*:\\s*[\"']([^\"']*)[\"']", key), src))[[1]]
     if (length(m) == 2) m[2] else NA_character_
   }
-  if (!analysis_ok(analysis)) analysis <- NULL
+  state <- analysis_state(analysis)
+  if (identical(state, "failed")) analysis <- NULL
   md <- analysis$metadata %||% list()
   df <- function(x, cols) {
     if (!length(x)) return(as.data.frame(stats::setNames(replicate(length(cols), character(), FALSE), cols)))
@@ -161,7 +173,9 @@ protocol_info <- function(file, analysis = NULL) {
     pipettes = df(analysis$pipettes, c("mount", "pipetteName")),
     labware = df(labware, c("slot", "loadName", "displayName")),
     modules = df(with_slot(mods), c("slot", "model")),
-    params = analysis$runTimeParameters %||% list()
+    params = analysis$runTimeParameters %||% list(),
+    # Deck not known yet: the App can't analyse without a sample sheet.
+    deck_pending = !identical(state, "ok")
   )
 }
 
@@ -241,6 +255,27 @@ fields_to_params <- function(metadata) {
 
 # ---- syncing into eLabFTW --------------------------------------------------
 
+deck_pending_note <- "Deck details will be filled in after the first run"
+
+protocol_deck_html <- function(info, source = NULL) {
+  tbl <- function(df, names) {
+    if (!nrow(df)) return("<p><em>None.</em></p>")
+    names(df) <- names
+    html_table(df)
+  }
+  if (isTRUE(info$deck_pending)) {
+    return(paste0("<h3>Pipettes</h3><p><em>", deck_pending_note,
+                  ". The Opentrons App can't analyse this protocol without a sample sheet,",
+                  " so the bridge copies the deck from the robot when the protocol first runs.</em></p>"))
+  }
+  paste0(
+    "<h3>Pipettes</h3>", if (!is.null(source)) paste0("<p><em>", html_escape(source), "</em></p>"),
+    tbl(info$pipettes, c("Mount", "Pipette")),
+    "<h3>Labware</h3>", tbl(info$labware, c("Slot", "Labware", "Label")),
+    "<h3>Modules</h3>", tbl(info$modules, c("Slot", "Module"))
+  )
+}
+
 protocol_body <- function(info, history = character()) {
   tbl <- function(df, names) {
     if (!nrow(df)) return("<p><em>None found in the analysis.</em></p>")
@@ -261,9 +296,7 @@ protocol_body <- function(info, history = character()) {
     "<p>File <code>", html_escape(info$file), "</code>",
     if (!is.na(info$author %||% NA)) paste0(", by ", html_escape(info$author)),
     if (!is.na(info$api_level %||% NA)) paste0(", API level ", html_escape(info$api_level)), ".</p>",
-    "<h3>Pipettes</h3>", tbl(info$pipettes, c("Mount", "Pipette")),
-    "<h3>Labware</h3>", tbl(info$labware, c("Slot", "Labware", "Label")),
-    "<h3>Modules</h3>", tbl(info$modules, c("Slot", "Module")),
+    protocol_deck_html(info),
     "<h3>Runtime parameters</h3>", tbl(ptab, names(ptab)),
     versions_heading, paste(history, collapse = "")
   )
@@ -420,4 +453,40 @@ protocol_template_sync <- function(cfg, item_id, info, equipment_id = NULL) {
     if (!is.null(equipment_id)) elab_link_item(cfg, "experiments_templates", tid, equipment_id)
   }
   tid
+}
+
+#' Fill in a protocol Resource's deck from a run
+#'
+#' The Opentrons App can't analyse a protocol with a CSV parameter, so a
+#' newly imported protocol has no pipettes, labware or modules listed. After
+#' its first run on the robot, the bridge copies them from the run record.
+#' Does nothing when the deck is already filled in.
+#'
+#' @param cfg A [bridge_config()].
+#' @param item_id Protocol item id.
+#' @param run Run record from [flex_run()].
+#' @return `TRUE` when the Resource was updated.
+#' @export
+protocol_backfill_deck <- function(cfg, item_id, run) {
+  it <- elab_item(cfg, item_id)
+  body <- it$body %||% ""
+  if (!grepl(deck_pending_note, body, fixed = TRUE)) return(FALSE)
+  lw <- run[["labware"]] %||% list()
+  lw <- lw[!duplicated(vapply(lw, function(l) l$id %||% "", ""))]
+  mods <- run$modules %||% list()
+  info <- list(
+    pipettes = rows_df(lapply(run$pipettes %||% list(), function(p) c(mount = p$mount %||% "", pipetteName = p$pipetteName %||% "")),
+                       c("mount", "pipetteName")),
+    labware = rows_df(lapply(Filter(function(l) !grepl("trash", l$loadName %||% ""), lw), function(l) {
+      c(slot = location_slot(l$location, lw, mods), loadName = l$loadName %||% "", displayName = l$displayName %||% "")
+    }), c("slot", "loadName", "displayName")),
+    modules = rows_df(lapply(mods, function(m) c(slot = location_slot(m$location, lw, mods), model = m$model %||% "")),
+                      c("slot", "model"))
+  )
+  deck <- protocol_deck_html(info, sprintf("From robot run %s.", run$id %||% ""))
+  start <- regexpr("<h3>Pipettes</h3>", body, fixed = TRUE)
+  end <- regexpr("<h3>Runtime parameters</h3>", body, fixed = TRUE)
+  if (start < 0 || end < start) return(FALSE)
+  elab_patch_item(cfg, item_id, list(body = paste0(substr(body, 1, start - 1), deck, substring(body, end))))
+  TRUE
 }

@@ -41,7 +41,7 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
     html_table(sel$samples)
   ))
 
-  st <- list(run_id = run_id, status = "idle", seen = 0L, done = 0L,
+  st <- list(run_id = run_id, status = "idle", seen = 0L, done = 0L, protocol_item = sel$protocol_item,
              samples = sel$samples[, c("elab_id", "Well")])
   if (isTRUE(cfg$equipment)) {
     eq <- tryCatch({
@@ -141,6 +141,10 @@ bridge_finish <- function(cfg, exp_id, st, run) {
   )
   elab_upload(cfg, exp_id, log_path, "Full Opentrons Flex run log")
   write_run_record(cfg, exp_id, st$run_id, run, commands, st)
+  if (!is.null(st$protocol_item)) {
+    tryCatch(protocol_backfill_deck(cfg, st$protocol_item, run),
+             error = function(e) message("Protocol deck not filled in: ", conditionMessage(e)))
+  }
 
   errs <- vapply(run$errors %||% list(), function(e) e$detail %||% e$errorType %||% "", "")
   ok <- identical(run$status, "succeeded")

@@ -182,7 +182,11 @@ category. It contains the following:
 * the protocol file as an attachment,
 * a summary of pipettes, labware with slots, modules, and runtime
   parameters (read from the App's analysis, or from the robot's if the
-  file has already been sent to it),
+  file has already been sent to it). The App can't fully analyse a
+  protocol with a CSV parameter until it has a sample sheet, so for bridge
+  protocols the pipettes, labware and modules say "Deck details will be
+  filled in after the first run". The bridge fills them in from the robot
+  when the protocol first runs.
 * read-only fields: *Protocol file*, *MD5*, *Version* and *Robot type*,
 * a *Flex parameters* group with one field per runtime parameter, set to
   its default,
