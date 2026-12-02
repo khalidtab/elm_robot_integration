@@ -18,5 +18,6 @@ Updated state.
 Every new file in `cfg$results_dir` is matched to an experiment, by
 `experiment_123` / `exp123` in its name, or else by a plate barcode in
 its name that matches an experiment's `Plate barcode` field, and
-imported with [results_import()]. Each file is imported once.
+imported with [results_import()]. Each file is imported once: it is
+then moved into an `imported` subfolder (and remembered in the state).
 }

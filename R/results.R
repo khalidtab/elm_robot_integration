@@ -143,6 +143,15 @@ results_import <- function(cfg, exp_id, path, samples = NULL) {
                  paste(vapply(notes, log_line, ""), collapse = ""))
   target <- exp_id
   if (elab_is_locked(exp)) {
+    # Locked results experiments can't be deleted, so never make a second
+    # one for the same file.
+    done <- existing_results_experiment(cfg, exp, basename(path))
+    if (!is.na(done)) {
+      message(sprintf("[%s] experiment %s: %s was already imported into experiment %s; skipped.",
+                      format(Sys.time()), exp_id, basename(path), done))
+      attr(wide, "experiment") <- done
+      return(invisible(wide))
+    }
     target <- results_experiment(cfg, exp, html)
   } else {
     elab_append_body(cfg, exp_id, html)
@@ -155,13 +164,28 @@ results_import <- function(cfg, exp_id, path, samples = NULL) {
   invisible(wide)
 }
 
+results_title <- function(exp) sprintf("Results: %s", exp$title %||% paste("experiment", exp$id))
+
+# A results experiment already made for this experiment from this file.
+existing_results_experiment <- function(cfg, exp, file_name) {
+  title <- results_title(exp)
+  hits <- Filter(function(e) identical(e$title, title),
+                 tryCatch(elab_req(cfg, "experiments") |> httr2::req_url_query(limit = 200) |> elab_json(),
+                          error = function(e) list()))
+  for (h in hits) {
+    full <- tryCatch(elab_experiment(cfg, h$id), error = function(e) NULL)
+    if (grepl(paste0("From ", html_escape(file_name), ","), full$body %||% "", fixed = TRUE)) return(as.integer(h$id))
+  }
+  NA_integer_
+}
+
 # A locked experiment can't take the results, so they get their own
 # experiment, linked to it.
 results_experiment <- function(cfg, exp, html) {
   resp <- elab_post_json(cfg, "experiments")
   id <- location_id(resp)
   elab_patch(cfg, "experiments", id, fields = list(
-    title = sprintf("Results: %s", exp$title %||% paste("experiment", exp$id)),
+    title = results_title(exp),
     body = paste0("<p>Plate reader results for experiment ", exp$id, ", which was already locked.</p>", html)
   ))
   tryCatch(elab_link_experiment(cfg, id, exp$id), error = function(e) message("Results experiment not linked: ", conditionMessage(e)))
@@ -175,7 +199,8 @@ results_experiment <- function(cfg, exp, html) {
 #' Every new file in `cfg$results_dir` is matched to an experiment, by
 #' `experiment_123` / `exp123` in its name, or else by a plate barcode in
 #' its name that matches an experiment's `Plate barcode` field, and
-#' imported with [results_import()]. Each file is imported once.
+#' imported with [results_import()]. Each file is imported once: it is
+#' then moved into an `imported` subfolder (and remembered in the state).
 #' @param cfg A [bridge_config()].
 #' @param state Bridge state.
 #' @return Updated state.
@@ -202,7 +227,14 @@ results_watch <- function(cfg, state = list()) {
       message(sprintf("[%s] results file %s: %s", format(Sys.time()), basename(f), conditionMessage(e)))
       FALSE
     })
-    if (ok) seen <- c(seen, md5)
+    if (ok) {
+      seen <- c(seen, md5)
+      done_dir <- file.path(dir, "imported")
+      dir.create(done_dir, showWarnings = FALSE)
+      to <- file.path(done_dir, basename(f))
+      if (file.exists(to)) to <- file.path(done_dir, paste0(format(Sys.time(), "%Y%m%d-%H%M%S_"), basename(f)))
+      if (!file.rename(f, to)) message(sprintf("[%s] results file %s imported but not moved.", format(Sys.time()), basename(f)))
+    }
   }
   state$.meta$results_seen <- seen
   state

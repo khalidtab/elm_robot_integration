@@ -110,9 +110,14 @@ test_that("results arriving after the lock go into a linked results experiment",
   expect_equal(new$experiments_links[[1]]$entityid, 100L)
   expect_equal(new$locked, 1L)
   expect_match(tail(s$w$comments[["100"]], 1), sprintf("results are in experiment %s", new$id))
-  # each file once
+  # each file once: moved to imported/, and even with the state lost and
+  # the file put back, no second results experiment is made
+  expect_false(file.exists(path))
+  expect_true(file.exists(file.path(cfg$results_dir, "imported", basename(path))))
   n <- length(s$w$experiments)
   suppressMessages(results_watch(cfg, st))
+  file.copy(file.path(cfg$results_dir, "imported", basename(path)), path)
+  suppressMessages(results_watch(cfg, list()))
   expect_length(s$w$experiments, n)
 })
 

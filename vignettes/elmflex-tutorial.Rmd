@@ -511,7 +511,8 @@ Results reach the bridge three ways:
 1. **From the Flex:** a file the run writes on the robot (the Absorbance
    Plate Reader module) is attached and imported when the run ends.
 2. **From a folder:** set `ELMFLEX_RESULTS_DIR` to the folder where your
-   plate reader saves its exports. Each new file is imported once. Name
+   plate reader saves its exports. Each new file is imported once, then
+   moved into an `imported` subfolder. Name
    it with the experiment (`experiment_123_...` or `exp123...`) or with
    the plate barcode scanned into the experiment's *Plate barcode*.
 3. **By hand:** `results_import(cfg, 123, "reader.csv")`.
