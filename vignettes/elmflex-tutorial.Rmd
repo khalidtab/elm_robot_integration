@@ -26,6 +26,15 @@ have done the following:
    the robot's instruments, calibration and errors.
 5. Optionally, had the samples' stored volumes reduced by what the robot
    used.
+6. Had each run checked before it reaches the robot (wells, volumes,
+   tips), with a printable deck setup sheet, and custom labware sent from
+   eLabFTW.
+7. Paused, resumed or stopped a run from eLabFTW, with every step and
+   control action logged in the experiment and alerts when the robot
+   needs someone.
+8. Had finished experiments timestamped and locked, tips and plates
+   counted down, plate reader values written back to each sample, and a
+   dashboard of all runs.
 
 Everything below runs on **the computer the Flex is plugged into by
 USB**. We call it the *bridge computer*. The bridge is an R process that
@@ -46,13 +55,16 @@ that needs installing.
 
 Use the Admin panel for these steps:
 
-1. **Experiment statuses.** Add *Ready for Flex* and *Running on Flex*.
-   *Success* and *Fail* exist by default. These four statuses drive the
-   bridge.
+1. **Experiment statuses.** Add *Ready for Flex* and *Running on Flex*,
+   and *Pause Flex*, *Resume Flex* and *Stop Flex* for run control
+   (section 9). *Success*, *Fail* and *Need to be redone* exist by
+   default. `elab_setup()` creates any that are missing.
 2. **Resource categories.** You don't need to create any. The bridge
-   creates *Flex protocol* and *Equipment* the first time it needs them.
+   creates *Flex protocol* and *Equipment* the first time it needs them,
+   and `elab_setup()` adds *Flex labware* (section 8) and *Consumables*
+   (section 11).
    If you already use other names, pass them to `bridge_config()` (see
-   section 9).
+   section 16).
 3. **Samples.** These are Resources in any category, for example
    *Sample*. The bridge uses these extra fields when they are present:
    - `Well`: where the sample sits on the source plate, for example `A1`.
@@ -60,7 +72,7 @@ Use the Admin panel for these steps:
    - `Barcode`: a code you can scan in the picker (section 5).
    - Any other field, such as `Volume (uL)`, becomes a column of the sample
      sheet that the protocol can read.
-   - For the inventory update (section 8), give the sample a **container**
+   - For the inventory update (section 15), give the sample a **container**
      with a volume unit (µL, mL or L) in its *Containers* section.
 4. **API key.** Go to User panel > API keys and create a key with
    read/write access.
@@ -192,6 +204,23 @@ failed-run path can be rehearsed too. The experiment says *PRACTICE MODE*
 where the real robot would ask for Play, and run ids start with `sim-run-`.
 The runs also go into the Flex equipment item's run history.
 
+Practice mode rehearses the newer features too:
+
+* **Pre-run checks:** link *Practice sample TOO MUCH* (500 uL, more than a
+  200 uL well holds). The checks stop the run, explain why in the
+  experiment and leave a comment; the status becomes *Need to be redone*.
+* **Run control:** while a practice run goes, set the status to
+  *Pause Flex*, then *Resume Flex*, or *Stop Flex*.
+* **Consumables:** *Practice tips 200 uL* and *Practice 96-well plates*
+  are counted down by practice runs only.
+* **Plate reader results:** every successful practice run ends with a
+  simulated plate reader read, so each sample gets an *Absorbance 450 nm*
+  value. `practice_results_file(cfg, <experiment id>)` writes a made-up
+  reader file to rehearse the results folder (section 12).
+* **Lock and timestamp** and the **dashboard** work as for real runs.
+  Practice runs are marked as such in the run log and hidden in the
+  dashboard unless you tick *Include practice runs*.
+
 ## 4. Protocols appear in eLabFTW
 
 Import `serum.py` into the Opentrons App as usual. Within 5 minutes,
@@ -286,10 +315,19 @@ elab_prepare_experiment(cfg, "Serum plate 7", protocol_item = 412, sample_items 
 * a table of the parameter values sent to the robot, the plate barcode
   and the sample table in the body,
 * a link to the Flex equipment Resource and a booking for it in the
-  scheduler (section 7).
+  scheduler (section 14).
+
+**Before Play:** the pre-run checks table and the deck setup (section 7),
+and an unticked step for the student: *Deck checked against the setup
+sheet, then Play pressed on the robot.*
 
 **While it runs:** a timestamped line in the body for every robot status
-change, every failed step, and every 25 steps.
+change, every failed step, and every 25 steps. eLabFTW **steps** are added
+as things happen, each ticked off with its time: run started, deck loaded,
+each `protocol.comment()` (up to 20), each protocol pause with its
+message, door opened, failed commands, errors that need someone at the
+touchscreen, and every pause, resume or stop sent from eLabFTW. When the
+robot needs someone, the student also gets a comment (section 9).
 
 **When it ends:**
 
@@ -301,19 +339,210 @@ change, every failed step, and every 25 steps.
 * **Labware** and **labware position offsets:** the x, y and z offset
   applied in each slot.
 * **Errors**, including ones recovered from during the run.
-* **Steps:** eLabFTW steps for deck loading, each `protocol.comment()` (up
-  to 20), each pause with its message, each failed command and the
-  outcome. They are ticked off, with times.
+* **Steps:** the outcome, after the steps written during the run. (With
+  `live_steps = FALSE` all steps are written now instead.)
+* **Run fields:** a *Flex run* group of extra fields with the run id,
+  outcome, start time, run time, steps and tips used. The dashboard
+  reads these.
 * **Output files:** files the run wrote on the robot, such as Absorbance
   Plate Reader results, are attached.
 * The full command log as `flex_run_<id>.json`.
+* **Consumables used** and **plate reader results** (sections 11 and 12).
+* A comment to the student with the outcome.
 * The status *Success* or *Fail*.
+* Last, a trusted **timestamp** and a **lock** (section 10).
 
-If the experiment couldn't be sent (no protocol linked, two samples in one
-well, robot unreachable), the bridge writes the reason into it and sets
-*Fail*. Fix the problem and set *Ready for Flex* again.
+If the pre-run checks find a problem, nothing reaches the robot: the
+checks table goes into the experiment, the student gets a comment and the
+status becomes *Need to be redone* (section 7). If the experiment couldn't
+be sent for another reason (no protocol linked, robot unreachable), the
+bridge writes the reason into it and sets *Fail*. Either way, fix the
+problem and set *Ready for Flex* again.
 
-## 7. The Flex equipment Resource
+## 7. Before a run: checks and the deck setup sheet
+
+The bridge checks every experiment twice before it creates a run.
+
+**The sample sheet**, before anything is sent: more than 96 samples, two
+samples in one well, well names that are not wells (`Z9`), samples with no
+`Well` (placed automatically, noted as a warning), and volume fields that
+are empty or not a positive number.
+
+**The robot's analysis.** The bridge uploads the protocol with the real
+sample sheet and parameter values and waits up to `analysis_wait` seconds
+(default 60) for the robot to simulate it. Then it checks:
+
+* the analysis itself: an error such as running out of tips or a
+  missing labware definition stops the run;
+* every sample's well exists on the sample labware;
+* every aspirate and dispense against the pipette's range (a flex 50 uL
+  pipette takes 1 to 50 uL) and the tip's capacity;
+* that no well is filled beyond its capacity, adding up all dispenses;
+* how many tips are needed against the tips on the deck.
+
+The results go into the body as a *Pre-run checks* table (OK, Warning,
+PROBLEM). Warnings are only noted. A problem stops the run: the student
+gets a comment listing what to fix and the status becomes *Need to be
+redone*. You can run the same checks yourself:
+
+```{r}
+exp <- elab_experiment(cfg, 123)
+prerun_checks(experiment_samples(cfg, exp, check = FALSE)$samples)
+```
+
+**The deck setup sheet.** Once the run is created, the experiment gets a
+*Deck setup* section: a grid of the Flex deck (rows A to D, columns 1 to
+3 and the staging column 4) with what goes in each slot, a slot-by-slot
+labware list, the pipettes, and a **plate map** with each sample's name in
+its well. The same is attached as `experiment_<id>_deck_setup.html`, a
+page to open and print, with a checklist (labware in the right slots, tip
+racks full, samples in the right wells, trash empty, door closed). The
+layout comes from the robot's analysis, or from the protocol code when
+there is no analysis.
+
+## 8. Custom labware library
+
+Custom labware definitions (the `.json` files made with the Opentrons
+Labware Creator) are kept in eLabFTW as Resources in the *Flex labware*
+category, one per load name, with the definition attached, its wells and
+well volume as fields, and a version history.
+
+* **From the Opentrons App:** the bridge imports the App's custom labware
+  folder every `sync_every` seconds, like protocols. Set
+  `OPENTRONS_LABWARE_DIR` if your App keeps it elsewhere. A changed
+  definition replaces the attachment (eLabFTW keeps the old one) and
+  bumps *Version*.
+* **By hand:** create a Resource in *Flex labware* and attach the `.json`.
+
+When a protocol uses a load name from the library, the bridge sends that
+definition to the Flex with the protocol, so nothing has to be installed
+on the robot. The experiment notes which definitions were sent.
+
+```{r}
+labware_sync(cfg)                 # import now
+local_labware()                   # what the App folder holds
+```
+
+## 9. During a run: pause, resume, stop and alerts
+
+Students control a running experiment by its status:
+
+| Set the status to | The bridge |
+|---|---|
+| *Pause Flex* | pauses the run (the robot finishes its current step) |
+| *Resume Flex* | resumes a paused run, also after a `protocol.pause()` or with the door closed again |
+| *Stop Flex* | cancels the run; it ends as *stopped* and the experiment as *Fail* |
+
+The bridge acts within 15 seconds, writes what it did into the body and as
+a step, and sets the status back to *Running on Flex*. Some requests are
+refused, with a note: a run that has not started is never started from
+eLabFTW (press Play on the robot), and a robot waiting for error recovery
+needs someone at its touchscreen.
+
+**Alerts** are eLabFTW comments on the experiment. eLabFTW notifies the
+experiment's owner of each new comment (in the bell menu, and by email if
+the student turned that on and the server can send mail). The bridge
+comments when:
+
+* the pre-run checks stop a run;
+* the run pauses, by a pause from eLabFTW or by the protocol (with the
+  protocol's message);
+* the front door is opened during a run;
+* the robot hits an error and waits for someone at the touchscreen;
+* the run succeeds, fails or is stopped (with consumables that are
+  running low).
+
+The bridge's API key should belong to an account other than the
+students', for example the instructor's or a dedicated *Flex bridge*
+user. eLabFTW does not notify people of their own comments.
+
+## 10. After a run: timestamp and lock
+
+As its very last step, the bridge asks eLabFTW for an RFC 3161 trusted
+timestamp of the experiment, then locks it. The timestamp token is kept
+as an archived attachment, so anyone can later prove the record existed
+in this form at that time; the lock stops further edits. Failed and
+stopped runs are locked too: the student starts a new experiment (for
+example by duplicating it) to try again.
+
+Timestamping needs a timestamp authority, set by the sysadmin in
+*Sysadmin panel > Timestamping* (DFN is free). Without one, the
+experiment says *No trusted timestamp* and is still locked. Turn either
+off with `bridge_config(timestamp_after = FALSE, lock_after = FALSE)`.
+The API key's account needs permission to lock and timestamp the
+students' experiments (a team admin can).
+
+## 11. Consumables
+
+The bridge counts down tips and labware in Resources of the *Consumables*
+category. Give each consumable these extra fields:
+
+| Field | Example | Meaning |
+|---|---|---|
+| `Load name` | `opentrons_flex_96_tiprack_200ul` | the Opentrons load name |
+| `In stock` | `960` | how many are left |
+| `Count by` | `tip` or `labware` | each tip picked up, or each rack or plate on the deck (default: `tip` for tip racks) |
+| `Reorder at` | `192` | optional; below this the run's comment says *Running low* |
+
+After each run, the experiment gets a *Consumables used* table (used,
+before, after). Plates and racks count only when the run got past setting
+up. Resources whose title starts with *Practice* are counted by practice
+runs only, and practice runs count only those. Turn this off with
+`track_consumables = FALSE`.
+
+## 12. Plate reader results
+
+The bridge reads plate reader exports in two layouts: plate grids (rows A
+to H with one value per column, under a row of column numbers; several
+grids in one file, such as two wavelengths, become separate measures
+named by the line above each grid) and tables with a `Well` column and one
+column per measure. Commas, semicolons and tabs all work.
+
+Each sample is found by its well (the sample sheet's `Destination well`
+column if there is one, else `Well`). Then:
+
+* the sample's Resource gets the values as extra fields under *Latest
+  Flex results*, with *Results from* naming the experiment, and a line in
+  its body, so each sample keeps a history of its measurements;
+* the experiment gets a *Plate reader results* table and the file.
+
+Results reach the bridge three ways:
+
+1. **From the Flex:** a file the run writes on the robot (the Absorbance
+   Plate Reader module) is attached and imported when the run ends.
+2. **From a folder:** set `ELMFLEX_RESULTS_DIR` to the folder where your
+   plate reader saves its exports. Each new file is imported once. Name
+   it with the experiment (`experiment_123_...` or `exp123...`) or with
+   the plate barcode scanned into the experiment's *Plate barcode*.
+3. **By hand:** `results_import(cfg, 123, "reader.csv")`.
+
+A locked experiment can't take more data, so results that arrive after
+the run (2 and 3) go into a new experiment, *Results: <title>*, linked to
+the run's experiment, and that one is timestamped and locked too. The
+original gets a comment pointing to it.
+
+## 13. Dashboard
+
+```{r}
+run_dashboard()
+```
+
+A Shiny app with the number of runs, success rate, robot hours, tips and
+students, runs per student by outcome, the failure rate per protocol,
+robot hours and tips per week, and a table of runs. Filter by date,
+student and protocol. It reads the bridge's run log, one row per finished
+run (`runs_log.csv` next to the bridge's state file; on the robot Mac
+`~/Library/Application Support/elmflex/runs_log.csv`; set
+`ELMFLEX_RUN_LOG` to read another). *Rebuild from eLabFTW* reads the
+*Flex run* fields of the experiments instead. In R:
+
+```{r}
+runs <- runs_log(cfg)
+runs_summary(runs, "owner")      # per student
+runs_summary(runs, "protocol")   # per protocol
+```
+
+## 14. The Flex equipment Resource
 
 The bridge keeps one Resource, *Opentrons Flex* in the *Equipment*
 category, that describes the robot. It is refreshed once a day (see
@@ -340,7 +569,7 @@ To refresh the page now:
 equipment_snapshot(cfg, flex_equipment_item(cfg))
 ```
 
-## 8. Inventory (optional)
+## 15. Inventory (optional)
 
 This feature is off by default because it changes stock levels. Turn it
 on with:
@@ -365,7 +594,7 @@ cmds <- flex_run_commands(cfg, "<run id>")
 aspirated_by_well(cmds, "Samples")
 ```
 
-## 9. Settings
+## 16. Settings
 
 Every setting is an argument of `bridge_config()`.
 
@@ -384,6 +613,17 @@ Every setting is an argument of `bridge_config()`.
 | `book_robot`, `booking_minutes` | `TRUE`, 60 | Scheduler bookings |
 | `update_inventory`, `sample_labware` | `FALSE`, Samples | Inventory update |
 | `barcode_field`, `plate_barcode_field` | Barcode, Plate barcode | Barcode fields |
+| `status_fix` | Need to be redone | Status after failed pre-run checks |
+| `status_pause`, `status_resume`, `status_stop` | Pause Flex, Resume Flex, Stop Flex | Run control statuses |
+| `pre_run_checks`, `analysis_wait` | `TRUE`, 60 s | Pre-run checks |
+| `deck_sheet` | `TRUE` | Deck setup sheet and plate map |
+| `labware_category`, `labware_dir`, `sync_labware` | Flex labware, App folder, `TRUE` | Custom labware library |
+| `live_steps`, `max_comment_steps` | `TRUE`, 20 | Steps written during the run |
+| `alerts` | `TRUE` | Comments when the robot needs someone or the run ends |
+| `timestamp_after`, `lock_after` | `TRUE`, `TRUE` | Timestamp and lock finished experiments |
+| `track_consumables`, `consumables_category` | `TRUE`, Consumables | Consumables |
+| `results_dir` | `ELMFLEX_RESULTS_DIR` | Folder watched for plate reader files |
+| `run_log` | next to `state_file` | Run log for the dashboard |
 
 For example, to run only the original bridge without the extra features:
 
@@ -392,7 +632,7 @@ bridge_run(bridge_config(sync_protocols = FALSE, equipment = FALSE,
                          run_record = FALSE, output_files = FALSE))
 ```
 
-## 10. Not yet checked against real systems
+## 17. Not yet checked against real systems
 
 The package is tested end to end against in-memory copies of both APIs.
 The core bridge has also been run against eLabFTW 6.1.1. The calls below
@@ -401,10 +641,16 @@ real system. They are marked `GUESS` in the code. Each one fails safely:
 the bridge writes a note into the experiment, or prints a message, and
 carries on.
 
-* **Flex:** how CSV and parameter values are passed when uploading a
-  protocol (checked only against a mock robot); the data file download
-  path; and how output files are reported by commands such as the plate
-  reader's.
+* **Flex:** how parameter values are passed when uploading a protocol
+  (the CSV and custom labware fields were checked against the
+  robot-server source, not a robot); the shape of the robot's protocol
+  analysis used by the pre-run checks; the data file download path; and
+  how output files are reported by commands such as the plate reader's.
+* **eLabFTW:** linking one experiment to another (results experiments)
+  and the plate barcode search on experiments. Comments, lock and
+  timestamp follow the eLabFTW 6.1 API reference and source, but have not
+  been run against your server yet.
+* **Opentrons App:** the custom labware folder location.
 * **Opentrons App:** the folder location on Windows and Linux. The macOS
   location was checked with App 10.1.
 

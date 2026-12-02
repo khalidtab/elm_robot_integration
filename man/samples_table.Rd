@@ -4,10 +4,16 @@
 \alias{samples_table}
 \title{Turn eLabFTW item records into a sample data frame}
 \usage{
-samples_table(items)
+samples_table(items, check = TRUE)
 }
 \arguments{
 \item{items}{List of item records.}
+
+\item{check}{Stop when two samples share a well.}
+}
+\value{
+A data frame. Its attribute `auto_wells` lists the wells given to
+  samples that had none.
 }
 \description{
 Turn eLabFTW item records into a sample data frame

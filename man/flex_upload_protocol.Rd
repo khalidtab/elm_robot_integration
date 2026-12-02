@@ -4,7 +4,13 @@
 \alias{flex_upload_protocol}
 \title{Upload a Python protocol}
 \usage{
-flex_upload_protocol(cfg, path, csv_file_id = NULL, param_values = list())
+flex_upload_protocol(
+  cfg,
+  path,
+  csv_file_id = NULL,
+  param_values = list(),
+  labware = character()
+)
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
@@ -16,6 +22,9 @@ with the real sample sheet.}
 
 \item{param_values}{Named list of runtime parameter values
 (`variableName = value`), e.g. from [fields_to_params()].}
+
+\item{labware}{Paths of custom labware definitions (`.json`) the protocol
+uses. They are sent with it, as the Opentrons App does.}
 }
 \value{
 The protocol id on the robot.

@@ -1,6 +1,6 @@
 Package: elmflex
 Title: Bridge Between eLabFTW and the Opentrons Flex
-Version: 0.3.0
+Version: 0.4.0
 Authors@R: person("Khaled", role = c("aut", "cre"), email = "36083988+khalidtab@users.noreply.github.com")
 Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
     runtime parameter, then writes run progress and the final run log back to
@@ -9,6 +9,13 @@ Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
     matching experiment templates, records each run's instruments, labware
     offsets, errors and output files, keeps a bookable Flex equipment
     Resource up to date, and can update sample inventory after a run.
+    Before a run it checks wells, volumes and tips, attaches a printable
+    deck setup sheet and sends custom labware kept in eLabFTW; during a run
+    students can pause, resume or stop it from eLabFTW, steps are logged as
+    they happen and alerts go out as comments; afterwards the experiment is
+    timestamped and locked, consumables are counted down, plate reader
+    results are written back to each sample, and a Shiny dashboard shows
+    runs per student and protocol.
 License: LGPL-2.1
 Encoding: UTF-8
 Imports:

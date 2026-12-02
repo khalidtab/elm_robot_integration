@@ -152,7 +152,8 @@ run_output_file_ids <- function(commands) {
 }
 
 # Everything the richer run record adds. Each part is independent: a failure
-# is logged into the experiment and the rest carries on.
+# is logged into the experiment and the rest carries on. Returns the run
+# summary, consumables running low and any plate reader results.
 write_run_record <- function(cfg, exp_id, run_id, run, commands, st) {
   notes <- character()
   attempt <- function(what, expr) {
@@ -161,19 +162,32 @@ write_run_record <- function(cfg, exp_id, run_id, run, commands, st) {
       NULL
     })
   }
+  instruments <- if (isTRUE(cfg$run_record)) attempt("Instrument details", flex_instruments(cfg)) %||% list() else list()
+  errors <- if (isTRUE(cfg$run_record)) attempt("Robot error list", flex_run_errors(cfg, run_id)) %||% list() else list()
+  s <- run_summary(run, commands, instruments, errors)
   if (isTRUE(cfg$run_record)) {
-    instruments <- attempt("Instrument details", flex_instruments(cfg)) %||% list()
-    errors <- attempt("Robot error list", flex_run_errors(cfg, run_id)) %||% list()
-    s <- run_summary(run, commands, instruments, errors)
     attempt("Run summary", elab_append_body(cfg, exp_id, run_summary_html(s)))
-    attempt("Steps", for (txt in run_steps(commands, run)) elab_add_step(cfg, exp_id, txt))
+    steps <- if (isTRUE(cfg$live_steps)) {
+      # The rest were written while the run went.
+      sprintf("Run %s.", run$status)
+    } else {
+      run_steps(commands, run)
+    }
+    attempt("Steps", for (txt in steps) elab_add_step(cfg, exp_id, txt))
   }
+  results <- NULL
   if (isTRUE(cfg$output_files)) {
     for (fid in run_output_file_ids(commands)) {
       attempt(paste("Output file", fid), {
         path <- flex_download_file(cfg, fid)
         elab_upload(cfg, exp_id, path, "Data file written by the Flex during the run")
         notes <- c(notes, sprintf("Attached robot output file %s.", basename(path)))
+        if (length(st$samples) && grepl("\\.(csv|txt|tsv)$", path, ignore.case = TRUE)) {
+          # A plate reader export: write the values back to the samples.
+          res <- tryCatch(results_import(cfg, exp_id, path, samples = as.data.frame(st$samples, stringsAsFactors = FALSE)),
+                          error = function(e) NULL)
+          if (!is.null(res)) results <- res
+        }
       })
     }
   }
@@ -183,6 +197,19 @@ write_run_record <- function(cfg, exp_id, run_id, run, commands, st) {
       if (nrow(changes)) elab_append_body(cfg, exp_id, paste0("<h3>Inventory updated</h3>", html_table(changes)))
     })
   }
+  low <- character()
+  if (isTRUE(cfg$track_consumables)) {
+    attempt("Consumables", {
+      ch <- consumables_update(cfg, run, commands)
+      low <- attr(ch, "low")
+      if (nrow(ch)) {
+        ch$Before <- format(ch$Before)
+        ch$After <- format(ch$After)
+        elab_append_body(cfg, exp_id, paste0("<h3>Consumables used</h3>", html_table(ch),
+                                             if (length(low)) log_line(paste0("Running low: ", paste(low, collapse = ", "), "."))))
+      }
+    })
+  }
   if (length(notes)) elab_append_body(cfg, exp_id, paste(vapply(notes, log_line, ""), collapse = ""))
-  invisible(notes)
+  invisible(list(notes = notes, summary = s, low = low, results = results))
 }

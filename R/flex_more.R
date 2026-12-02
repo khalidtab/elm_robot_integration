@@ -18,7 +18,7 @@ flex_protocols <- function(cfg) flex_data(flex_req(cfg, "protocols"))
 #' @export
 flex_protocol_analysis <- function(cfg, protocol_id) {
   an <- flex_data(flex_req(cfg, "protocols", protocol_id, "analyses"))
-  done <- Filter(function(a) identical(a$status, "completed"), an)
+  done <- Filter(function(a) is.list(a) && identical(a$status, "completed"), an)
   if (length(done)) done[[length(done)]] else NULL
 }
 

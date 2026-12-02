@@ -2,10 +2,13 @@
 # httr2::local_mocked_responses(). They answer only the calls the package
 # makes, with response shapes taken from the two APIs' docs.
 
-test_cfg <- function(..., protocols_dir = tempfile("no-protocols-"), flex_host = "flex.test") {
+test_cfg <- function(..., protocols_dir = tempfile("no-protocols-"), flex_host = "flex.test",
+                     analysis_wait = 0, labware_dir = tempfile("no-labware-"), results_dir = "") {
   bridge_config(
     elab_url = "https://elab.test", elab_key = "key", flex_host = flex_host,
-    state_file = tempfile(fileext = ".rds"), protocols_dir = protocols_dir, ...
+    state_file = tempfile(fileext = ".rds"), protocols_dir = protocols_dir,
+    analysis_wait = analysis_wait, labware_dir = labware_dir, results_dir = results_dir,
+    run_log = tempfile("runs-", fileext = ".csv"), ...
   )
 }
 
@@ -14,7 +17,8 @@ fake_world <- function() {
   w$statuses <- list(
     list(id = 1, title = "Running"), list(id = 2, title = "Success"),
     list(id = 3, title = "Fail"), list(id = 4, title = "Ready for Flex"),
-    list(id = 5, title = "Running on Flex")
+    list(id = 5, title = "Running on Flex"), list(id = 6, title = "Need to be redone"),
+    list(id = 7, title = "Pause Flex"), list(id = 8, title = "Resume Flex"), list(id = 9, title = "Stop Flex")
   )
   w$items <- list(
     "10" = list(id = 10, title = "Transfer protocol", category_title = "Flex protocol", metadata = NULL),

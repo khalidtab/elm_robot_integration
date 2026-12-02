@@ -5,13 +5,19 @@
 #'
 #' Creates, when missing:
 #' * the experiment statuses the bridge uses (`cfg$status_ready`,
-#'   `cfg$status_running`, `cfg$status_done`, `cfg$status_failed`);
-#' * the Resource categories for protocols, samples and equipment;
+#'   `cfg$status_running`, `cfg$status_done`, `cfg$status_failed`,
+#'   `cfg$status_fix`, and `cfg$status_pause`, `cfg$status_resume`,
+#'   `cfg$status_stop` for run control);
+#' * the Resource categories for protocols, samples, equipment, custom
+#'   labware and consumables;
 #' * the bookable "Opentrons Flex" equipment Resource;
 #' * with `practice = TRUE`, a practice protocol (the example sample
 #'   transfer, imported like any other protocol, so it gets its experiment
-#'   template) and practice samples with wells, volumes and barcodes. One of
-#'   them, "Practice sample FAIL", makes a practice run fail on purpose.
+#'   template), practice samples with wells, volumes and barcodes, and
+#'   practice consumables (tips and plates) that practice runs count down.
+#'   "Practice sample FAIL" makes a practice run fail on purpose, and
+#'   "Practice sample TOO MUCH" (500 uL, more than a well holds) is stopped
+#'   by the pre-run checks.
 #'
 #' Needs an API key of a user who can change the team's statuses and
 #' categories (a team admin).
@@ -33,14 +39,16 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
     message(sprintf("%-10s %-40s %s (id %s)", what, name, action, id))
   }
 
-  colors <- c("29AEB9", "FFA500", "54AA08", "C0392B")
-  sts <- c(cfg$status_ready, cfg$status_running, cfg$status_done, cfg$status_failed)
+  colors <- c("29AEB9", "FFA500", "54AA08", "C0392B", "8E44AD", "F1C40F", "1ABC9C", "7F8C8D")
+  sts <- c(cfg$status_ready, cfg$status_running, cfg$status_done, cfg$status_failed, cfg$status_fix,
+           cfg$status_pause, cfg$status_resume, cfg$status_stop)
   for (i in seq_along(sts)) {
     r <- elab_ensure_status(cfg, sts[i], colors[i])
     note("status", sts[i], r$id, r$action)
   }
 
-  for (cat_title in unique(c(cfg$protocol_category, sample_category, cfg$equipment_category))) {
+  for (cat_title in unique(c(cfg$protocol_category, sample_category, cfg$equipment_category,
+                             cfg$labware_category, cfg$consumables_category))) {
     had <- elab_category_id(cfg, cat_title, create = FALSE)
     id <- if (is.na(had)) elab_category_id(cfg, cat_title) else had
     note("category", cat_title, id, if (is.na(had)) "created" else "exists")
@@ -68,8 +76,8 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
 
     existing <- Filter(function(i) identical(i$category_title, sample_category), elab_items(cfg))
     titles <- vapply(existing, function(i) i$title %||% "", "")
-    wells <- plate_wells(n_practice + 1)
-    samples <- c(sprintf("Practice sample %d", seq_len(n_practice)), "Practice sample FAIL")
+    wells <- plate_wells(n_practice + 2)
+    samples <- c(sprintf("Practice sample %d", seq_len(n_practice)), "Practice sample FAIL", "Practice sample TOO MUCH")
     for (k in seq_along(samples)) {
       code <- sprintf("PRACTICE-%03d", k)
       hit <- existing[titles == samples[k]]
@@ -79,20 +87,52 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
       }
       md <- set_extra_fields(NULL, list(
         Well = list(type = "text", value = wells[k]),
-        "Volume (uL)" = list(type = "number", value = "20"),
+        "Volume (uL)" = list(type = "number", value = if (grepl("TOO MUCH", samples[k])) "500" else "20"),
         Barcode = list(type = "text", value = code)
       ))
       body <- if (grepl("FAIL", samples[k])) {
         "<p>Practice only. Linking this sample makes a practice run fail, so you can see what a failed run looks like.</p>"
+      } else if (grepl("TOO MUCH", samples[k])) {
+        "<p>Practice only. Its 500 uL does not fit in a 200 uL well, so the pre-run checks stop the run before it reaches the robot.</p>"
       } else {
         "<p>Practice only. Use it to rehearse a Flex run in practice mode.</p>"
       }
       id <- elab_create_item(cfg, sample_category, samples[k], list(body = body, metadata = md))
       note("sample", samples[k], id, "created")
     }
+
+    have <- vapply(Filter(function(i) identical(i$category_title, cfg$consumables_category), elab_items(cfg)),
+                   function(i) i$title %||% "", "")
+    for (cons in practice_consumables()) {
+      hit <- which(have == cons$title)
+      if (length(hit)) {
+        note("consumable", cons$title, NA, "exists")
+        next
+      }
+      id <- elab_create_item(cfg, cfg$consumables_category, cons$title, list(
+        body = "<p>Practice only. Practice runs count these down; real runs leave them alone.</p>",
+        metadata = set_extra_fields(NULL, cons$fields)
+      ))
+      note("consumable", cons$title, id, "created")
+    }
   }
   print(log, row.names = FALSE)
   invisible(log)
+}
+
+practice_consumables <- function() {
+  item <- function(title, load_name, stock, by, reorder) {
+    list(title = title, fields = list(
+      "Load name" = list(type = "text", value = load_name),
+      "In stock" = list(type = "number", value = as.character(stock)),
+      "Count by" = list(type = "select", options = list("tip", "labware"), value = by),
+      "Reorder at" = list(type = "number", value = as.character(reorder))
+    ))
+  }
+  list(
+    item("Practice tips 200 uL", "opentrons_flex_96_tiprack_200ul", 960, "tip", 192),
+    item("Practice 96-well plates", "nest_96_wellplate_200ul_flat", 20, "labware", 5)
+  )
 }
 
 # protocol_sync() may look the protocol up on the robot; answer that from

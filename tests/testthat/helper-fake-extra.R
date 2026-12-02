@@ -34,6 +34,43 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     if (length(hit)) hit[[1]]$title else NULL
   }
 
+  if (parts[1] == "experiments" && n >= 2) {
+    e <- parts[2]
+    if (n == 2 && verb == "PATCH" && !is.null(body$action)) {
+      if (identical(body$action, "timestamp")) {
+        if (isTRUE(w$no_tsa)) return(json_resp(list(description = "No timestamp authority configured."), 400L))
+        w$experiments[[e]]$timestamped <- 1L
+      }
+      if (identical(body$action, "lock")) w$experiments[[e]]$locked <- 1L - as.integer(w$experiments[[e]]$locked %||% 0L)
+      w$actions <- c(w$actions, paste(e, body$action))
+      return(json_resp(w$experiments[[e]]))
+    }
+    # Like eLabFTW: a locked entry takes no more changes (comments still go in).
+    if (verb != "GET" && identical(as.integer(w$experiments[[e]]$locked %||% 0L), 1L) && !identical(parts[3], "comments")) {
+      return(json_resp(list(description = "This entity is locked."), 403L))
+    }
+    if (n == 3 && parts[3] == "comments") {
+      w$comments[[e]] <- c(w$comments[[e]], body$comment)
+      return(created(paste0("experiments/", e, "/comments"), new_id(w)))
+    }
+    if (n == 3 && parts[3] == "uploads" && verb == "GET") {
+      ups <- w$uploads[[e]] %||% list()
+      return(json_resp(lapply(seq_along(ups), function(i) list(id = 5000 + i, real_name = ups[[i]]$name))))
+    }
+    if (n == 4 && parts[3] == "uploads" && verb == "GET") {
+      up <- w$uploads[[e]][[as.integer(parts[4]) - 5000]]
+      return(httr2::response(200L, body = charToRaw(paste(up$text, collapse = "\n"))))
+    }
+    if (n == 4 && parts[3] == "experiments_links") {
+      w$experiments[[e]]$experiments_links <- c(w$experiments[[e]]$experiments_links, list(list(entityid = as.integer(parts[4]))))
+      return(json_resp(list(), 201L))
+    }
+  }
+  if (identical(parts, "experiments") && verb == "GET" && !is.null(u$query$extended)) {
+    m <- regmatches(u$query$extended, regexec("^extrafield:([^:]+):(.*)$", u$query$extended))[[1]]
+    hits <- Filter(function(x) identical(extra_fields(x$metadata)[[m[2]]], m[3]), w$experiments)
+    return(json_resp(unname(hits)))
+  }
   if (identical(parts, c("teams", "current", "experiments_status")) && verb == "POST") {
     id <- new_id(w)
     # Like eLabFTW 6.1.1: the title is ignored on create.
@@ -177,9 +214,15 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
 
 fake_flex_extra <- function(w, req, u, parts, verb, body) {
   n <- length(parts)
+  if (identical(parts, "protocols") && verb == "POST") {
+    d <- req$body$data
+    w$flex$protocol_files <- vapply(d[names(d) == "files"], function(f) basename(f$path), "")
+    w$flex$protocol_rtp <- body$runTimeParameterFiles
+    return(json_resp(list(data = list(id = "proto-1")), 201L))
+  }
   if (identical(parts, "protocols") && verb == "GET") return(json_resp(list(data = w$flex$protocols %||% list())))
   if (n == 3 && parts[1] == "protocols" && parts[3] == "analyses") {
-    return(json_resp(list(data = list(w$flex$analysis))))
+    return(json_resp(list(data = if (is.null(w$flex$analysis)) list() else list(w$flex$analysis))))
   }
   if (identical(parts, "instruments")) return(json_resp(list(data = w$flex$instruments %||% list())))
   if (identical(parts, "modules")) return(json_resp(list(data = list())))

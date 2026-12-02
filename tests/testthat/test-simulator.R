@@ -1,16 +1,5 @@
 # The simulated Flex answers the bridge's robot calls; eLabFTW is the fake.
 
-sim_world <- function(...) {
-  w <- fake_world()
-  w$experiments[["100"]]$items_links <- list(list(entityid = 10), list(entityid = 11), list(entityid = 12))
-  sim <- flex_simulator(play_after = 10, step_seconds = 1, ...)
-  t <- 1e6
-  sim$clock <- function() t
-  fake <- fake_handler(w)
-  httr2::local_mocked_responses(function(req) sim$handler(req) %||% fake(req), env = parent.frame())
-  list(w = w, sim = sim, at = function(x) t <<- 1e6 + x)
-}
-
 test_that("a practice run goes from Ready to Success with progress written back", {
   s <- sim_world()
   cfg <- test_cfg(flex_host = "simulator")
@@ -36,9 +25,10 @@ test_that("a practice run goes from Ready to Success with progress written back"
   bridge_tick(cfg)
   exp <- s$w$experiments[["100"]]
   expect_equal(exp$status_title, "Success")
-  expect_match(exp$body, "succeeded after 14 steps", fixed = TRUE)
+  expect_match(exp$body, "succeeded after 15 steps", fixed = TRUE)
   # run record used the simulated instruments and the protocol's deck
-  log <- jsonlite::fromJSON(paste(s$w$uploads[["100"]][[2]]$text, collapse = "\n"))
+  log <- Filter(function(u) grepl("^flex_run_", u$name), s$w$uploads[["100"]])[[1]]
+  log <- jsonlite::fromJSON(paste(log$text, collapse = "\n"))
   expect_equal(log$run$status, "succeeded")
   expect_true("dispense" %in% log$commands$commandType)
 })

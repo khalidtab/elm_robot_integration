@@ -287,3 +287,92 @@ elab_find_by_barcode <- function(cfg, codes) {
     if (length(found)) as.integer(found[[1]]$id) else NA_integer_
   }, integer(1))
 }
+
+# ---- comments, lock and timestamp ------------------------------------------
+
+#' Comment on an experiment or Resource
+#'
+#' eLabFTW notifies the entry's owner of a new comment (in the app, and by
+#' email when the owner turned that on and the server can send mail), unless
+#' the comment comes from the owner's own account.
+#' @param cfg A [bridge_config()].
+#' @param id Entity id.
+#' @param text Comment text.
+#' @param type `"experiments"` or `"items"`.
+#' @export
+elab_comment <- function(cfg, id, text, type = "experiments") {
+  # POST {type}/{id}/comments {"comment": ...}, from the eLabFTW 6.1 API docs.
+  elab_post_json(cfg, type, id, "comments", body = list(comment = text))
+  invisible(TRUE)
+}
+
+#' Timestamp or lock an experiment
+#'
+#' `elab_timestamp()` asks eLabFTW for an RFC 3161 trusted timestamp of the
+#' experiment (the sysadmin sets the timestamp authority; the token is kept
+#' as an archived attachment). `elab_lock()` locks the experiment so it can
+#' no longer be edited; it does nothing when the experiment is already
+#' locked.
+#' @param cfg A [bridge_config()].
+#' @param id Experiment id.
+#' @export
+elab_timestamp <- function(cfg, id) {
+  elab_patch(cfg, "experiments", id, fields = list(action = "timestamp"))
+}
+
+#' @rdname elab_timestamp
+#' @export
+elab_lock <- function(cfg, id) {
+  if (identical(as.integer(elab_experiment(cfg, id)$locked %||% 0L), 1L)) return(invisible(FALSE))
+  # "lock" toggles, hence the check above; checked against the eLabFTW 6.1 source.
+  elab_patch(cfg, "experiments", id, fields = list(action = "lock"))
+  invisible(TRUE)
+}
+
+#' Is an experiment locked?
+#' @param exp An experiment record.
+#' @keywords internal
+elab_is_locked <- function(exp) identical(as.integer(exp$locked %||% 0L), 1L)
+
+#' Download an experiment attachment by file name
+#' @param cfg A [bridge_config()].
+#' @param id Experiment id.
+#' @param pattern Regex on the file name; the newest match is used.
+#' @param dest Directory to save into.
+#' @return Path, or `NULL` when there is no such attachment.
+#' @export
+elab_download_experiment_file <- function(cfg, id, pattern, dest = tempdir()) {
+  ups <- elab_uploads(cfg, "experiments", id, current = TRUE)
+  hit <- Filter(function(u) grepl(pattern, u$real_name %||% ""), ups)
+  if (!length(hit)) return(NULL)
+  up <- hit[[length(hit)]]
+  path <- file.path(dest, basename(up$real_name))
+  resp <- elab_req(cfg, "experiments", id, "uploads", up$id) |>
+    httr2::req_url_query(format = "binary") |>
+    httr2::req_perform()
+  writeBin(httr2::resp_body_raw(resp), path)
+  path
+}
+
+#' Link one experiment to another
+#' @param cfg A [bridge_config()].
+#' @param id Experiment that gets the link.
+#' @param other Experiment to link to.
+#' @export
+elab_link_experiment <- function(cfg, id, other) {
+  # GUESS: experiments/{id}/experiments_links/{other}, by analogy with items_links.
+  elab_post_json(cfg, "experiments", id, "experiments_links", other)
+  invisible(TRUE)
+}
+
+#' Set extra fields of an experiment, keeping the others
+#' @param cfg A [bridge_config()].
+#' @param id Experiment id.
+#' @param fields Named list of field definitions, see [set_extra_fields()].
+#' @param group Optional group name.
+#' @param exp The experiment record, if already fetched.
+#' @export
+elab_set_experiment_fields <- function(cfg, id, fields, group = NULL, exp = elab_experiment(cfg, id)) {
+  elab_patch(cfg, "experiments", id,
+             fields = list(metadata = set_extra_fields(exp$metadata, fields, group = group)))
+}

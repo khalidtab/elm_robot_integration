@@ -1,9 +1,14 @@
 #' Send one eLabFTW experiment to the Flex
 #'
-#' Builds the sample sheet from the experiment's linked items, uploads it with
-#' the linked protocol to the robot, creates the run, and records it in the
-#' experiment (tag `flex-run:<id>`, sample sheet attached, note in the body,
-#' status set to `cfg$status_running`).
+#' Builds the sample sheet from the experiment's linked items and checks it
+#' (see [prerun_checks()]), uploads it with the linked protocol (and any
+#' custom labware it uses, see [labware_for_protocol()]) to the robot,
+#' checks the robot's analysis of the protocol with that sheet, creates the
+#' run, and records it in the experiment: tag `flex-run:<id>`, sample sheet
+#' and deck setup sheet attached, checks, deck and plate map in the body,
+#' status set to `cfg$status_running`. If a check finds a problem, nothing
+#' is run: the problems go into the experiment, its owner gets a comment
+#' and the status becomes `cfg$status_fix`.
 #'
 #' @param cfg A [bridge_config()].
 #' @param exp_id Experiment id.
@@ -20,22 +25,53 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
     return(state)
   }
   clear_lock_note(exp_id)
-  sel <- experiment_samples(cfg, exp)
+  checking <- isTRUE(cfg$pre_run_checks)
+  sel <- experiment_samples(cfg, exp, check = !checking)
+  checks <- if (checking) prerun_checks(sel$samples) else NULL
+  if (checking && !attr(checks, "ok")) {
+    reject_experiment(cfg, exp_id, checks)
+    return(state)
+  }
 
   dir <- tempfile("elmflex-")
   dir.create(dir)
   csv <- file.path(dir, sprintf("experiment_%s_samples.csv", exp_id))
   utils::write.csv(sel$samples, csv, row.names = FALSE, na = "")
   protocol <- elab_download_item_file(cfg, sel$protocol_item, "\\.py$", dir)
+  labware <- tryCatch(labware_for_protocol(cfg, protocol, dir), error = function(e) {
+    message(sprintf("[%s] experiment %s: labware library not read: %s", format(Sys.time()), exp_id, conditionMessage(e)))
+    character()
+  })
 
   params <- fields_to_params(exp$metadata)
   csv_id <- flex_upload_csv(cfg, csv)
-  protocol_id <- flex_upload_protocol(cfg, protocol, csv_id, params)
+  protocol_id <- flex_upload_protocol(cfg, protocol, csv_id, params, labware = labware)
+  analysis <- if (checking || isTRUE(cfg$deck_sheet)) flex_wait_analysis(cfg, protocol_id) else NULL
+  if (checking) {
+    checks <- prerun_checks(sel$samples, analysis, cfg$sample_labware)
+    if (!attr(checks, "ok")) {
+      reject_experiment(cfg, exp_id, checks)
+      return(state)
+    }
+  }
   run_id <- flex_create_run(cfg, protocol_id, csv_id, params)
 
   elab_add_tag(cfg, exp_id, paste0("flex-run:", run_id))
   elab_upload(cfg, exp_id, csv, "Sample sheet sent to the Flex")
-  next_step <- if (isTRUE(cfg$auto_play)) "Run started." else "Check the deck and press Play on the robot."
+  deck_html <- ""
+  if (isTRUE(cfg$deck_sheet)) {
+    deck_html <- tryCatch({
+      layout <- deck_layout(analysis, readLines(protocol, warn = FALSE))
+      sheet <- deck_sheet_file(layout, sel$samples, exp, sel$protocol_title,
+                               file.path(dir, sprintf("experiment_%s_deck_setup.html", exp_id)))
+      elab_upload(cfg, exp_id, sheet, "Deck setup sheet: open and print, or check it on screen before pressing Play")
+      deck_sheet_html(layout, sel$samples)
+    }, error = function(e) {
+      message(sprintf("[%s] experiment %s: deck sheet skipped: %s", format(Sys.time()), exp_id, conditionMessage(e)))
+      ""
+    })
+  }
+  next_step <- if (isTRUE(cfg$auto_play)) "Run started." else "Check the deck against the setup sheet and press Play on the robot."
   if (is_simulated(cfg)) {
     next_step <- paste("PRACTICE MODE: no robot is used. On the real Flex you would now check the deck and press Play;",
                        "here the simulated robot starts by itself in a few seconds.")
@@ -44,17 +80,27 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
     "<h2>Opentrons Flex run</h2>",
     log_line(sprintf("Run %s created with protocol %s and %d samples. %s",
                      run_id, basename(protocol), nrow(sel$samples), next_step)),
+    if (length(labware)) log_line(sprintf("Custom labware sent with the protocol: %s.",
+                                          paste(basename(labware), collapse = ", "))),
+    if (!is.null(checks)) checks_html(checks),
     if (length(params)) {
       paste0("<h3>Parameters</h3>", html_table(data.frame(
         Parameter = names(params), Value = vapply(params, format_param, ""), stringsAsFactors = FALSE
       )))
     },
     plate_barcode_html(cfg, exp),
+    deck_html,
+    "<h3>Samples</h3>",
     html_table(sel$samples)
   ))
+  if (isTRUE(cfg$live_steps) && !isTRUE(cfg$auto_play)) {
+    tryCatch(elab_add_step(cfg, exp_id, "Deck checked against the setup sheet, then Play pressed on the robot.", finished = FALSE),
+             error = function(e) NULL)
+  }
 
   st <- list(run_id = run_id, status = "idle", seen = 0L, done = 0L, protocol_item = sel$protocol_item,
-             samples = sel$samples[, c("elab_id", "Well")])
+             protocol_title = sel$protocol_title,
+             samples = sel$samples[, intersect(c("elab_id", "name", "Well", "Destination well"), names(sel$samples))])
   if (isTRUE(cfg$equipment)) {
     eq <- tryCatch({
       state <- ensure_equipment(cfg, state)
@@ -139,7 +185,11 @@ bridge_poll <- function(cfg, exp_id, state = list(), progress_every = 25L) {
   if (!identical(run$status, st$status)) {
     lines <- c(lines, sprintf("Robot status: %s.", run$status))
   }
+  live <- live_updates(cfg, new, run, st)
+  st <- live$st
   if (length(lines)) elab_append_body(cfg, exp_id, paste(vapply(lines, log_line, ""), collapse = ""))
+  if (isTRUE(cfg$live_steps)) add_steps(cfg, exp_id, live$steps)
+  for (a in live$alerts) alert(cfg, exp_id, a)
 
   st$status <- run$status
   st$seen <- st$seen + n_new
@@ -162,7 +212,7 @@ bridge_finish <- function(cfg, exp_id, st, run) {
     log_path, auto_unbox = TRUE, pretty = TRUE, null = "null"
   )
   elab_upload(cfg, exp_id, log_path, "Full Opentrons Flex run log")
-  write_run_record(cfg, exp_id, st$run_id, run, commands, st)
+  rec <- write_run_record(cfg, exp_id, st$run_id, run, commands, st)
   if (!is.null(st$protocol_item)) {
     tryCatch(protocol_backfill_deck(cfg, st$protocol_item, run),
              error = function(e) message("Protocol deck not filled in: ", conditionMessage(e)))
@@ -174,6 +224,8 @@ bridge_finish <- function(cfg, exp_id, st, run) {
     "Run %s %s after %d steps.%s", st$run_id, run$status, st$done,
     if (length(errs)) paste0(" Errors: ", paste(errs, collapse = "; ")) else ""
   )))
+  exp <- tryCatch(elab_experiment(cfg, exp_id), error = function(e) list(id = exp_id))
+  record_run(cfg, exp_id, run_record_row(cfg, exp, st, run, rec$summary))
   if (!is.null(st$event_id)) {
     tryCatch(elab_end_booking(cfg, st$event_id, st$event_start %||% (Sys.time() - 3600)),
              error = function(e) message("Booking not shortened: ", conditionMessage(e)))
@@ -184,14 +236,20 @@ bridge_finish <- function(cfg, exp_id, st, run) {
       if (length(errs)) paste0(" Errors: ", paste(errs, collapse = "; ")) else ""
     )), error = function(e) message("Equipment history not updated: ", conditionMessage(e)))
   }
+  alert(cfg, exp_id, paste0(outcome_alert(cfg, run, st, errs),
+                            if (length(rec$low)) paste0(" Running low: ", paste(rec$low, collapse = ", "), "."),
+                            if (!is.null(rec$results)) " Plate reader results were added." else ""))
   elab_set_status(cfg, exp_id, if (ok) cfg$status_done else cfg$status_failed)
+  # Last: after this the experiment can no longer be changed.
+  finalize_experiment(cfg, exp_id)
 }
 
 #' One pass of the bridge
 #'
-#' Imports new or changed protocols and refreshes the Flex equipment item
-#' when due, sends every experiment in `cfg$status_ready` to the robot, then
-#' updates every experiment in `cfg$status_running`. Errors on one experiment are
+#' Imports new or changed protocols and labware and refreshes the Flex
+#' equipment item when due, picks up plate reader files, sends every
+#' experiment in `cfg$status_ready` to the robot, acts on pause, resume and
+#' stop requests, then updates every experiment in `cfg$status_running`. Errors on one experiment are
 #' written to that experiment and do not stop the others.
 #'
 #' @param cfg A [bridge_config()].
@@ -211,6 +269,18 @@ bridge_tick <- function(cfg) {
         state
       }
     )
+  }
+  for (action in names(control_statuses(cfg))) {
+    for (exp in elab_experiments_with_status(cfg, control_statuses(cfg)[[action]])) {
+      state <- tryCatch(
+        bridge_control(cfg, exp$id, action, state),
+        error = function(e) {
+          if (is_lock_error(e)) note_lock(exp$id, lock_holder(elab_error_text(e$resp)) %|NA|% "someone")
+          else message(sprintf("[%s] experiment %s: %s failed: %s", format(Sys.time()), exp$id, action, conditionMessage(e)))
+          state
+        }
+      )
+    }
   }
   for (exp in elab_experiments_with_status(cfg, cfg$status_running)) {
     state <- tryCatch(
@@ -260,7 +330,21 @@ bridge_housekeeping <- function(cfg, state, now = Sys.time()) {
     })
     if (ok) meta$last_sync <- now
   }
+  if (isTRUE(cfg$sync_labware) && due(meta$last_labware_sync, cfg$sync_every)) {
+    ok <- tryCatch({
+      labware_sync(cfg)
+      TRUE
+    }, error = function(e) {
+      message("Labware import failed: ", conditionMessage(e))
+      FALSE
+    })
+    if (ok) meta$last_labware_sync <- now
+  }
   state$.meta <- meta
+  state <- tryCatch(results_watch(cfg, state), error = function(e) {
+    message("Results folder not read: ", conditionMessage(e))
+    state
+  })
   state
 }
 

@@ -52,8 +52,7 @@ test_that("progress, failures and the final log are written back", {
   expect_match(exp$body, "Step failed: dispense well A1 50 uL. No tip", fixed = TRUE)
   expect_match(exp$body, "Run run-1 failed after 3 steps. Errors: No tip", fixed = TRUE)
   expect_equal(exp$status_title, "Fail")
-  log <- w$uploads[["100"]][[2]]
-  expect_equal(log$name, "flex_run_run-1.json")
+  log <- Filter(function(u) identical(u$name, "flex_run_run-1.json"), w$uploads[["100"]])[[1]]
   expect_length(jsonlite::fromJSON(paste(log$text, collapse = "\n"))$commands$commandType, 3)
   expect_null(st[["100"]])
 })

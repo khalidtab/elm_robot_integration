@@ -21,7 +21,7 @@ test_that("a ready experiment open in edit mode waits, untouched, until it is cl
   exp <- w$experiments[["100"]]
   expect_equal(exp$status_title, "Running on Flex")
   expect_equal(lengths(regmatches(exp$tags, gregexpr("flex-run:", exp$tags))), 1)
-  expect_length(w$uploads[["100"]], 1)
+  expect_length(w$uploads[["100"]], 2) # sample sheet and deck setup sheet
 })
 
 test_that("the end of a run waits for the lock instead of repeating uploads", {
@@ -33,7 +33,7 @@ test_that("the end of a run waits for the lock instead of repeating uploads", {
   w$flex$commands <- list(cmd("home"))
   w$locked <- list("100" = "Practice Student")
   suppressMessages({ bridge_tick(cfg); bridge_tick(cfg) })
-  expect_length(w$uploads[["100"]], 1)
+  expect_length(w$uploads[["100"]], 2)
   expect_equal(w$experiments[["100"]]$status_title, "Running on Flex")
   w$locked <- list()
   bridge_tick(cfg)
