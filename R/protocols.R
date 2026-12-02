@@ -4,19 +4,28 @@
 
 #' Where the Opentrons App keeps imported protocols
 #'
-#' The App stores each imported protocol in its own folder with the source
-#' under `src/` and the App's analyses under `analysis/`. The paths here are
-#' the App's data folders on each system; they have not been checked on
-#' every App version, so set `OPENTRONS_PROTOCOLS_DIR` if yours differs.
+#' The App stores each imported protocol in its own folder, `<id>/src/`
+#' for the files and `<id>/analysis/<time>.json` for its analyses. App 9.1
+#' and later use the folder `protocols-9.1-plus` (checked with App 10.1 on
+#' macOS); older Apps used `protocols`, which newer Apps leave behind empty.
+#' The newer folder is used when it exists. Windows and Linux locations
+#' follow the same pattern but have not been checked. Set
+#' `OPENTRONS_PROTOCOLS_DIR` to override.
 #' @export
 default_protocols_dir <- function() {
   env <- Sys.getenv("OPENTRONS_PROTOCOLS_DIR")
   if (nzchar(env)) return(env)
-  switch(Sys.info()[["sysname"]],
-    Darwin = "~/Library/Application Support/Opentrons/protocols",
-    Windows = file.path(Sys.getenv("APPDATA"), "Opentrons", "protocols"),
-    "~/.config/Opentrons/protocols"
+  base <- switch(Sys.info()[["sysname"]],
+    Darwin = "~/Library/Application Support/Opentrons",
+    Windows = file.path(Sys.getenv("APPDATA"), "Opentrons"),
+    "~/.config/Opentrons"
   )
+  pick_protocols_dir(base)
+}
+
+pick_protocols_dir <- function(base) {
+  new <- file.path(base, "protocols-9.1-plus")
+  if (dir.exists(path.expand(new))) new else file.path(base, "protocols")
 }
 
 #' Find protocol files on this computer
@@ -34,7 +43,16 @@ local_protocols <- function(dir = default_protocols_dir()) {
                       analysis = character(), stringsAsFactors = FALSE)
   if (!dir.exists(dir)) return(empty)
 
-  pick_main <- function(files) {
+  pick_main <- function(files, analysis) {
+    if (length(files) > 1 && !is.na(analysis)) {
+      # The App's analysis names the main file of a multi-file protocol.
+      an <- tryCatch(jsonlite::read_json(analysis, simplifyVector = FALSE), error = function(e) NULL)
+      main <- Filter(function(f) identical(f$role, "main"), an$files %||% list())
+      if (length(main)) {
+        hit <- files[basename(files) == main[[1]]$name]
+        if (length(hit)) return(hit[1])
+      }
+    }
     py <- grep("\\.py$", files, value = TRUE)
     if (length(py)) py[1] else grep("\\.json$", files, value = TRUE)[1]
   }
@@ -44,7 +62,7 @@ local_protocols <- function(dir = default_protocols_dir()) {
     if (!length(src)) next
     an <- list.files(file.path(d, "analysis"), pattern = "\\.json$", full.names = TRUE)
     an <- if (length(an)) an[which.max(file.mtime(an))] else NA_character_
-    rows[[length(rows) + 1]] <- list(file = pick_main(src), analysis = an)
+    rows[[length(rows) + 1]] <- list(file = pick_main(src, an), analysis = an)
   }
   for (f in list.files(dir, pattern = "\\.(py|json)$", full.names = TRUE)) {
     rows[[length(rows) + 1]] <- list(file = f, analysis = NA_character_)
@@ -58,6 +76,48 @@ local_protocols <- function(dir = default_protocols_dir()) {
   # The same file imported twice: keep the newest copy.
   out <- out[order(file.mtime(out$file), decreasing = TRUE), ]
   out[!duplicated(out$name), , drop = FALSE]
+}
+
+#' Read the newest usable App analysis
+#'
+#' Starts from `path` and walks back through older analyses in the same
+#' folder, skipping ones that failed (`result` other than `"ok"`, or
+#' errors listed).
+#' @param path Newest analysis file, from [local_protocols()].
+#' @return The analysis (list) or `NULL`.
+#' @export
+read_app_analysis <- function(path) {
+  if (is.na(path) || !file.exists(path)) return(NULL)
+  files <- list.files(dirname(path), pattern = "\\.json$", full.names = TRUE)
+  for (f in files[order(file.mtime(files), files, decreasing = TRUE)]) {
+    an <- tryCatch(jsonlite::read_json(f, simplifyVector = FALSE), error = function(e) NULL)
+    if (analysis_ok(an)) return(an)
+  }
+  NULL
+}
+
+analysis_ok <- function(an) {
+  !is.null(an) && identical(an$result %||% "ok", "ok") && !length(an$errors)
+}
+
+# Deck slot of a labware or module location. A location can be a slot, a
+# module (use the module's slot), another labware (an adapter or stack: use
+# its slot), or a named place such as "offDeck" or "wasteChuteLocation".
+location_slot <- function(loc, labware = list(), modules = list(), depth = 0) {
+  if (is.null(loc)) return("")
+  if (is.character(loc)) return(loc)
+  if (!is.null(loc$slotName)) return(loc$slotName)
+  if (!is.null(loc$addressableAreaName)) return(loc$addressableAreaName)
+  if (depth > 5) return("")
+  if (!is.null(loc$moduleId)) {
+    m <- Filter(function(x) identical(x$id, loc$moduleId), modules)
+    return(if (length(m)) location_slot(m[[1]]$location, labware, modules, depth + 1) else "")
+  }
+  if (!is.null(loc$labwareId)) {
+    l <- Filter(function(x) identical(x$id, loc$labwareId), labware)
+    return(if (length(l)) location_slot(l[[1]]$location, labware, modules, depth + 1) else "")
+  }
+  ""
 }
 
 #' Describe a protocol from its source and analysis
@@ -75,6 +135,7 @@ protocol_info <- function(file, analysis = NULL) {
     m <- regmatches(src, regexec(sprintf("[\"']%s[\"']\\s*:\\s*[\"']([^\"']*)[\"']", key), src))[[1]]
     if (length(m) == 2) m[2] else NA_character_
   }
+  if (!analysis_ok(analysis)) analysis <- NULL
   md <- analysis$metadata %||% list()
   df <- function(x, cols) {
     if (!length(x)) return(as.data.frame(stats::setNames(replicate(length(cols), character(), FALSE), cols)))
@@ -82,19 +143,24 @@ protocol_info <- function(file, analysis = NULL) {
       vapply(x, function(r) as.character(pluck_path(r, cl) %||% NA), character(1))
     }), stringsAsFactors = FALSE, check.names = FALSE)
   }
-  labware <- Filter(function(l) !grepl("^opentrons/opentrons_flex_.*trash|fixed_trash", l$definitionUri %||% ""),
-                    analysis[["labware"]] %||% list())
+  all_lw <- analysis[["labware"]] %||% list()
+  all_lw <- all_lw[!duplicated(vapply(all_lw, function(l) l$id %||% "", ""))]
+  mods <- analysis$modules %||% list()
+  with_slot <- function(x) lapply(x, function(r) { r$slot <- location_slot(r$location, all_lw, mods); r })
+  labware <- with_slot(Filter(function(l) !grepl("^opentrons/opentrons_flex_.*trash|fixed_trash", l$definitionUri %||% ""), all_lw))
+  api <- analysis$config$apiVersion
+  api <- if (length(api)) paste(unlist(api), collapse = ".") else NULL
   list(
     name = md$protocolName %||% grab("protocolName") %|NA|% tools::file_path_sans_ext(basename(file)),
     file = basename(file),
     md5 = unname(tools::md5sum(file)),
     robot_type = analysis$robotType %||% grab("robotType"),
-    api_level = md$apiLevel %||% grab("apiLevel"),
+    api_level = md$apiLevel %||% api %||% grab("apiLevel"),
     author = md$author %||% grab("author"),
     description = md$description %||% grab("description"),
     pipettes = df(analysis$pipettes, c("mount", "pipetteName")),
-    labware = df(labware, c("location.slotName", "loadName", "displayName")),
-    modules = df(analysis$modules, c("location.slotName", "model")),
+    labware = df(labware, c("slot", "loadName", "displayName")),
+    modules = df(with_slot(mods), c("slot", "model")),
     params = analysis$runTimeParameters %||% list()
   )
 }
@@ -268,9 +334,7 @@ protocol_sync <- function(cfg, dir = cfg$protocols_dir, equipment_id = NULL) {
     old <- if (is.null(it)) NULL else extra_fields(it$metadata)
     if (!is.null(old) && identical(old[["MD5"]], row$md5)) next
 
-    analysis <- if (!is.na(row$analysis)) {
-      tryCatch(jsonlite::read_json(row$analysis, simplifyVector = FALSE), error = function(e) NULL)
-    }
+    analysis <- read_app_analysis(row$analysis)
     if (is.null(analysis)) {
       if (is.null(robot)) robot <- tryCatch(flex_protocols(cfg), error = function(e) list())
       hit <- Filter(function(p) row$name %in% vapply(p$files %||% list(), `[[`, "", "name"), robot)
