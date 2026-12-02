@@ -7,8 +7,11 @@
 default_protocols_dir()
 }
 \description{
-The App stores each imported protocol in its own folder with the source
-under `src/` and the App's analyses under `analysis/`. The paths here are
-the App's data folders on each system; they have not been checked on
-every App version, so set `OPENTRONS_PROTOCOLS_DIR` if yours differs.
+The App stores each imported protocol in its own folder, `<id>/src/`
+for the files and `<id>/analysis/<time>.json` for its analyses. App 9.1
+and later use the folder `protocols-9.1-plus` (checked with App 10.1 on
+macOS); older Apps used `protocols`, which newer Apps leave behind empty.
+The newer folder is used when it exists. Windows and Linux locations
+follow the same pattern but have not been checked. Set
+`OPENTRONS_PROTOCOLS_DIR` to override.
 }

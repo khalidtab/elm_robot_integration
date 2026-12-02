@@ -38,8 +38,10 @@ run_summary <- function(run, commands, instruments = list(), errors = list()) {
     c(slot = o$location$slotName %||% "", labware = sub("^.*/(.*)/\\d+$", "\\1", o$definitionUri %||% ""),
       x = fmt_num(o$vector$x), y = fmt_num(o$vector$y), z = fmt_num(o$vector$z))
   })
-  labware <- lapply(Filter(function(l) !grepl("trash", l$loadName %||% ""), run[["labware"]] %||% list()), function(l) {
-    c(slot = l$location$slotName %||% l$location$moduleId %||% "", labware = l$loadName %||% "",
+  all_lw <- run[["labware"]] %||% list()
+  all_lw <- all_lw[!duplicated(vapply(all_lw, function(l) l$id %||% "", ""))]
+  labware <- lapply(Filter(function(l) !grepl("trash", l$loadName %||% ""), all_lw), function(l) {
+    c(slot = location_slot(l$location, all_lw, run$modules %||% list()), labware = l$loadName %||% "",
       label = l$displayName %||% "")
   })
   params <- lapply(Filter(function(p) !identical(p$type, "csv_file"), run$runTimeParameters %||% list()),
