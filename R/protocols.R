@@ -73,9 +73,26 @@ local_protocols <- function(dir = default_protocols_dir()) {
     file = files, name = basename(files), md5 = unname(tools::md5sum(files)),
     analysis = vapply(rows, `[[`, "", "analysis"), stringsAsFactors = FALSE
   )
-  # The same file imported twice: keep the newest copy.
+  out$protocol_name <- vapply(out$file, source_protocol_name, "", USE.NAMES = FALSE)
+  # Re-importing a file into the App makes a new folder and leaves the old
+  # one, so the same file name appears more than once: keep the newest.
   out <- out[order(file.mtime(out$file), decreasing = TRUE), ]
-  out[!duplicated(out$name), , drop = FALSE]
+  dup <- duplicated(out$name)
+  for (n in unique(out$name[dup])) {
+    names_seen <- unique(stats::na.omit(out$protocol_name[out$name == n]))
+    if (length(names_seen) > 1) {
+      message(sprintf("Different protocols share the file name %s (%s). Only the newest, '%s', is imported; rename the other file.",
+                      n, paste(names_seen, collapse = ", "), names_seen[1]))
+    }
+  }
+  rownames(out) <- NULL
+  out[!dup, , drop = FALSE]
+}
+
+source_protocol_name <- function(file) {
+  src <- paste(readLines(file, warn = FALSE, n = 200), collapse = "\n")
+  m <- regmatches(src, regexec("[\"']protocolName[\"']\\s*:\\s*[\"']([^\"']*)[\"']", src))[[1]]
+  if (length(m) == 2) m[2] else NA_character_
 }
 
 #' Read the newest usable App analysis
@@ -366,6 +383,12 @@ protocol_sync <- function(cfg, dir = cfg$protocols_dir, equipment_id = NULL) {
     it <- by_file[[row$name]]
     old <- if (is.null(it)) NULL else extra_fields(it$metadata)
     if (!is.null(old) && identical(old[["MD5"]], row$md5)) next
+    if (!is.null(old) && grepl(paste0("MD5 ", substr(row$md5, 1, 8)), it$body %||% "", fixed = TRUE)) {
+      # An earlier version: the newest copy was removed from the App, so an
+      # older one is showing again. Don't re-import it as a new version.
+      message(sprintf("Protocol %s on this computer matches an earlier version in eLabFTW; not re-imported.", row$name))
+      next
+    }
 
     analysis <- read_app_analysis(row$analysis)
     if (is.null(analysis)) {

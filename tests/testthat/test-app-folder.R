@@ -133,3 +133,37 @@ test_that("the first run fills in the protocol's deck", {
   # a second run leaves it alone
   expect_false(protocol_backfill_deck(cfg, 10, list(id = "run-2")))
 })
+
+test_that("re-imports keep the newest copy, and an older copy is not re-imported", {
+  w <- fake_world()
+  httr2::local_mocked_responses(fake_handler(w))
+  dir <- tempfile("protocols-9.1-plus-")
+  put <- function(uuid, text, age) {
+    p <- file.path(dir, uuid, "src")
+    dir.create(p, recursive = TRUE)
+    f <- file.path(p, "serum.py")
+    writeLines(c("metadata = {'protocolName': 'Serum transfer'}", text), f)
+    Sys.setFileTime(f, Sys.time() - age)
+    f
+  }
+  put("uuid-1", "# v1", 120)
+  cfg <- test_cfg(protocols_dir = dir, make_templates = FALSE)
+  protocol_sync(cfg)
+  v2 <- put("uuid-2", "# v2", 60)
+  expect_equal(protocol_sync(cfg)$version, 2L)
+  # the newest copy is deleted in the App: v1 shows again but is old news
+  unlink(dirname(dirname(v2)), recursive = TRUE)
+  expect_message(res <- protocol_sync(cfg), "earlier version")
+  expect_equal(nrow(res), 0)
+})
+
+test_that("two different protocols with one file name are flagged", {
+  dir <- tempfile("protocols-9.1-plus-")
+  for (u in c("a", "b")) {
+    dir.create(file.path(dir, u, "src"), recursive = TRUE)
+    writeLines(sprintf("metadata = {'protocolName': 'Protocol %s'}", u), file.path(dir, u, "src", "run.py"))
+  }
+  Sys.setFileTime(file.path(dir, "a", "src", "run.py"), Sys.time() - 60)
+  expect_message(lp <- local_protocols(dir), "share the file name run.py")
+  expect_equal(lp$protocol_name, "Protocol b")
+})
