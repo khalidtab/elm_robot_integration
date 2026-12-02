@@ -2,10 +2,10 @@
 # httr2::local_mocked_responses(). They answer only the calls the package
 # makes, with response shapes taken from the two APIs' docs.
 
-test_cfg <- function(...) {
+test_cfg <- function(..., protocols_dir = tempfile("no-protocols-")) {
   bridge_config(
     elab_url = "https://elab.test", elab_key = "key", flex_host = "flex.test",
-    state_file = tempfile(fileext = ".rds"), ...
+    state_file = tempfile(fileext = ".rds"), protocols_dir = protocols_dir, ...
   )
 }
 
@@ -56,6 +56,8 @@ fake_handler <- function(w) {
     if (u$hostname == "elab.test") {
       parts <- parts[-(1:2)] # api, v2
       w$log <- c(w$log, paste(verb, paste(parts, collapse = "/")))
+      extra <- fake_elab_extra(w, req, u, parts, verb, body)
+      if (!is.null(extra)) return(extra)
       if (identical(parts, c("teams", "current", "experiments_status"))) return(json_resp(w$statuses))
       if (identical(parts, "items")) return(json_resp(unname(w$items)))
       if (parts[1] == "items" && length(parts) == 2) return(json_resp(w$items[[parts[2]]]))
@@ -101,6 +103,8 @@ fake_handler <- function(w) {
 
     if (u$hostname == "flex.test") {
       w$flex_log <- c(w$flex_log, paste(verb, paste(parts, collapse = "/")))
+      extra <- fake_flex_extra(w, req, u, parts, verb, body)
+      if (!is.null(extra)) return(extra)
       if (identical(parts, "health")) return(json_resp(list(name = "fake-flex", robot_model = "OT-3 Standard")))
       if (identical(parts, "dataFiles")) {
         w$flex$csv <- readLines(body$file$path, warn = FALSE)

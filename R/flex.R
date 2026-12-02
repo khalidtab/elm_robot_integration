@@ -39,10 +39,15 @@ flex_upload_csv <- function(cfg, path) {
 #' @param path Local `.py` file.
 #' @param csv_file_id Optional data file id so the robot analyses the protocol
 #'   with the real sample sheet.
+#' @param param_values Named list of runtime parameter values
+#'   (`variableName = value`), e.g. from [fields_to_params()].
 #' @return The protocol id on the robot.
 #' @export
-flex_upload_protocol <- function(cfg, path, csv_file_id = NULL) {
+flex_upload_protocol <- function(cfg, path, csv_file_id = NULL, param_values = list()) {
   parts <- list(files = curl::form_file(path, type = "text/x-python"))
+  if (length(param_values)) {
+    parts$runTimeParameterValues <- as.character(jsonlite::toJSON(param_values, auto_unbox = TRUE))
+  }
   if (!is.null(csv_file_id)) {
     # GUESS: form field name, per robot-server 8.0 docs.
     parts$runTimeParameterFiles <- jsonlite::toJSON(
@@ -57,13 +62,15 @@ flex_upload_protocol <- function(cfg, path, csv_file_id = NULL) {
 #' @param cfg A [bridge_config()].
 #' @param protocol_id From [flex_upload_protocol()].
 #' @param csv_file_id From [flex_upload_csv()].
+#' @param param_values Named list of runtime parameter values.
 #' @return The run id.
 #' @export
-flex_create_run <- function(cfg, protocol_id, csv_file_id) {
+flex_create_run <- function(cfg, protocol_id, csv_file_id, param_values = list()) {
   body <- list(data = list(
     protocolId = protocol_id,
     runTimeParameterFiles = stats::setNames(list(csv_file_id), cfg$csv_param)
   ))
+  if (length(param_values)) body$data$runTimeParameterValues <- param_values
   run_id <- flex_req(cfg, "runs") |>
     httr2::req_body_json(body, auto_unbox = TRUE) |>
     flex_data() |>

@@ -157,16 +157,23 @@ elab_download_item_file <- function(cfg, item_id, pattern = "\\.py$", dest = tem
 #' @param sample_items Ids of the sample items.
 #' @param ready If `TRUE`, set the status to `cfg$status_ready` so the bridge
 #'   picks it up on its next pass.
+#' @param template Experiment template id to start from, so the experiment
+#'   gets the protocol's parameter fields. Default: the template made for
+#'   this protocol by [protocol_sync()], if any.
 #' @return The new experiment id.
 #' @export
-elab_prepare_experiment <- function(cfg, title, protocol_item, sample_items, ready = TRUE) {
+elab_prepare_experiment <- function(cfg, title, protocol_item, sample_items, ready = TRUE,
+                                    template = protocol_template_id(cfg, protocol_item)) {
+  body <- if (is.na(template %||% NA)) stats::setNames(list(), character()) else list(template = template)
   resp <- elab_req(cfg, "experiments") |>
-    httr2::req_body_json(stats::setNames(list(), character()), auto_unbox = TRUE) |>
+    httr2::req_body_json(body, auto_unbox = TRUE) |>
     httr2::req_perform()
   # eLabFTW answers 201 with the new entity's URL in the Location header.
   id <- as.integer(sub(".*/", "", httr2::resp_header(resp, "Location")))
   elab_patch_experiment(cfg, id, list(title = title))
-  for (item in c(protocol_item, sample_items)) {
+  # A template may already link the protocol (and the Flex item).
+  have <- elab_linked_item_ids(elab_experiment(cfg, id))
+  for (item in setdiff(c(protocol_item, sample_items), have)) {
     # eLabFTW rejects a body-less POST here ("Incorrect content-type header"),
     # so send an empty JSON object. Checked on eLabFTW 6.1.1.
     elab_req(cfg, "experiments", id, "items_links", item) |>
@@ -175,4 +182,16 @@ elab_prepare_experiment <- function(cfg, title, protocol_item, sample_items, rea
   }
   if (ready) elab_set_status(cfg, id, cfg$status_ready)
   id
+}
+
+#' Template made for a protocol item by [protocol_sync()]
+#' @param cfg A [bridge_config()].
+#' @param protocol_item Protocol item id.
+#' @return Template id or `NA`.
+#' @export
+protocol_template_id <- function(cfg, protocol_item) {
+  tpl <- tryCatch(elab_templates(cfg), error = function(e) list())
+  hit <- Filter(function(t) identical(as.character(extra_fields(t$metadata)[["Flex protocol item"]] %||% ""),
+                                      as.character(protocol_item)), tpl)
+  if (length(hit)) as.integer(hit[[1]]$id) else NA_integer_
 }

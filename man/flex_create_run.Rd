@@ -4,7 +4,7 @@
 \alias{flex_create_run}
 \title{Create a run (it waits for Play unless `cfg$auto_play`)}
 \usage{
-flex_create_run(cfg, protocol_id, csv_file_id)
+flex_create_run(cfg, protocol_id, csv_file_id, param_values = list())
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
@@ -12,6 +12,8 @@ flex_create_run(cfg, protocol_id, csv_file_id)
 \item{protocol_id}{From [flex_upload_protocol()].}
 
 \item{csv_file_id}{From [flex_upload_csv()].}
+
+\item{param_values}{Named list of runtime parameter values.}
 }
 \value{
 The run id.

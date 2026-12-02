@@ -25,6 +25,11 @@ ui <- fluidPage(
       selectInput("protocol", "Protocol", choices = NULL),
       actionButton("refresh", "Reload from eLabFTW"),
       hr(),
+      textAreaInput("barcodes", "Scan barcodes (one per line)", rows = 4,
+                    placeholder = "Click here and scan tubes; each scan adds a line"),
+      actionButton("select_scanned", "Tick scanned samples"),
+      uiOutput("scan_result"),
+      hr(),
       actionButton("send", "Send to robot", class = "btn-primary"),
       helpText("Creates an eLabFTW experiment with the ticked samples and marks it",
                "ready. The robot then waits for you to press Play."),
@@ -47,15 +52,30 @@ server <- function(input, output, session) {
     updateSelectInput(session, "protocol", choices = stats::setNames(p$id, p$title))
   })
 
-  output$samples <- DT::renderDT({
+  sample_rows <- reactive({
     it <- items()
-    DT::datatable(it[it$category != cfg$protocol_category, ], rownames = FALSE,
+    it[!it$category %in% c(cfg$protocol_category, cfg$equipment_category), ]
+  })
+
+  observeEvent(input$select_scanned, {
+    codes <- strsplit(input$barcodes %||% "", "[\r\n]+")[[1]]
+    ids <- elab_find_by_barcode(cfg, codes)
+    rows <- which(sample_rows()$id %in% ids)
+    DT::selectRows(DT::dataTableProxy("samples"), union(input$samples_rows_selected, rows))
+    missing <- names(ids)[is.na(ids)]
+    output$scan_result <- renderUI(tags$p(
+      sprintf("%d of %d codes matched.", sum(!is.na(ids)), length(ids)),
+      if (length(missing)) tags$span(class = "text-danger", "Not found: ", paste(missing, collapse = ", "))
+    ))
+  })
+
+  output$samples <- DT::renderDT({
+    DT::datatable(sample_rows(), rownames = FALSE,
                   selection = "multiple", filter = "top")
   })
 
   observeEvent(input$send, {
-    it <- items()
-    s <- it[it$category != cfg$protocol_category, ][input$samples_rows_selected, ]
+    s <- sample_rows()[input$samples_rows_selected, ]
     if (!nrow(s)) {
       output$result <- renderUI(tags$p(class = "text-danger", "Tick at least one sample."))
       return()

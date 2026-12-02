@@ -25,7 +25,7 @@ plate_wells <- function(n) {
 #' Build the sample table for an experiment
 #'
 #' Splits the experiment's linked items into the protocol item (category
-#' `cfg$protocol_category`) and samples. Each sample becomes one row with its
+#' `cfg$protocol_category`) and samples, ignoring the Flex equipment item. Each sample becomes one row with its
 #' eLabFTW id, title, and every extra field. Samples without a `Well` field
 #' get the next free well in column order.
 #'
@@ -36,6 +36,9 @@ plate_wells <- function(n) {
 experiment_samples <- function(cfg, exp) {
   ids <- elab_linked_item_ids(exp)
   items <- lapply(ids, function(i) elab_item(cfg, i))
+  # The Flex equipment item is linked for traceability; it is not a sample.
+  is_equipment <- vapply(items, function(it) identical(it$category_title, cfg$equipment_category), logical(1))
+  items <- items[!is_equipment]
   is_protocol <- vapply(items, function(it) identical(it$category_title, cfg$protocol_category), logical(1))
 
   if (sum(is_protocol) != 1) {

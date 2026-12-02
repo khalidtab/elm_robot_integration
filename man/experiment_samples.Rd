@@ -16,7 +16,7 @@ A list with `protocol_item` (id) and `samples` (data frame).
 }
 \description{
 Splits the experiment's linked items into the protocol item (category
-`cfg$protocol_category`) and samples. Each sample becomes one row with its
+`cfg$protocol_category`) and samples, ignoring the Flex equipment item. Each sample becomes one row with its
 eLabFTW id, title, and every extra field. Samples without a `Well` field
 get the next free well in column order.
 }

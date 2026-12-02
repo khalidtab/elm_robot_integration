@@ -13,7 +13,8 @@ bridge_tick(cfg)
 Updated state, invisibly (also saved to `cfg$state_file`).
 }
 \description{
-Sends every experiment in `cfg$status_ready` to the robot, then updates
-every experiment in `cfg$status_running`. Errors on one experiment are
+Imports new or changed protocols and refreshes the Flex equipment item
+when due, sends every experiment in `cfg$status_ready` to the robot, then
+updates every experiment in `cfg$status_running`. Errors on one experiment are
 written to that experiment and do not stop the others.
 }

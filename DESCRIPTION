@@ -4,13 +4,20 @@ Version: 0.1.0
 Authors@R: person("Khaled", role = c("aut", "cre"), email = "36083988+khalidtab@users.noreply.github.com")
 Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
     runtime parameter, then writes run progress and the final run log back to
-    the eLabFTW experiment.
+    the eLabFTW experiment. Also imports Flex protocols into eLabFTW as
+    versioned Resources with their runtime parameters as extra fields and
+    matching experiment templates, records each run's instruments, labware
+    offsets, errors and output files, keeps a bookable Flex equipment
+    Resource up to date, and can update sample inventory after a run.
 License: LGPL-2.1
 Encoding: UTF-8
 Imports:
     curl,
     httr2 (>= 1.0.0),
-    jsonlite
+    jsonlite,
+    stats,
+    tools,
+    utils
 Suggests:
     DT,
     shiny,
