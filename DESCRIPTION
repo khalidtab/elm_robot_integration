@@ -1,0 +1,19 @@
+Package: elmflex
+Title: Bridge Between eLabFTW and the Opentrons Flex
+Version: 0.1.0
+Authors@R: person("Khaled", role = c("aut", "cre"), email = "36083988+khalidtab@users.noreply.github.com")
+Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
+    runtime parameter, then writes run progress and the final run log back to
+    the eLabFTW experiment.
+License: LGPL-2.1
+Encoding: UTF-8
+Imports:
+    curl,
+    httr2 (>= 1.0.0),
+    jsonlite
+Suggests:
+    DT,
+    shiny,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+RoxygenNote: 7.3.1
