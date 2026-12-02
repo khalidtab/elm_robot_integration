@@ -104,9 +104,10 @@ local_protocols()        # protocols the Opentrons App has on this computer
 App, along with the App's own analysis of each. If the list is empty
 although the App has protocols, point `OPENTRONS_PROTOCOLS_DIR` to the App's
 protocol folder. By default this is
-`~/Library/Application Support/Opentrons/protocols` on macOS,
-`%APPDATA%/Opentrons/protocols` on Windows and
-`~/.config/Opentrons/protocols` on Linux. You can also point it to any
+`~/Library/Application Support/Opentrons/protocols-9.1-plus` on macOS
+(Opentrons App 9.1 and later; older Apps used `protocols`). On Windows it
+is `%APPDATA%/Opentrons/protocols-9.1-plus` and on Linux
+`~/.config/Opentrons/protocols-9.1-plus`. You can also point it to any
 folder where you keep `.py` protocols.
 
 ## 2. Write a protocol that talks to eLabFTW
@@ -381,8 +382,8 @@ carries on.
   protocol (checked only against a mock robot); the data file download
   path; and how output files are reported by commands such as the plate
   reader's.
-* **Opentrons App:** the protocol folder layout (`<key>/src`,
-  `<key>/analysis`).
+* **Opentrons App:** the folder location on Windows and Linux. The macOS
+  location was checked with App 10.1.
 
 The eLabFTW side has been checked against eLabFTW 6.1.1. That covers
 Resources, attachment replacement, templates, steps, bookings, containers
