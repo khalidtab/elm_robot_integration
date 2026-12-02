@@ -34,6 +34,18 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     if (length(hit)) hit[[1]]$title else NULL
   }
 
+  if (identical(parts, c("teams", "current", "experiments_status")) && verb == "POST") {
+    id <- new_id(w)
+    # Like eLabFTW 6.1.1: the title is ignored on create.
+    w$statuses <- c(w$statuses, list(list(id = id, title = "New status", color = "000000")))
+    return(created("teams/current/experiments_status", id))
+  }
+  if (n == 4 && identical(parts[1:3], c("teams", "current", "experiments_status")) && verb == "PATCH") {
+    for (i in seq_along(w$statuses)) {
+      if (w$statuses[[i]]$id == as.integer(parts[4])) for (f in names(body)) w$statuses[[i]][[f]] <- body[[f]]
+    }
+    return(json_resp(list()))
+  }
   if (identical(parts, c("teams", "current", "resources_categories"))) {
     if (verb == "GET") return(json_resp(w$categories))
     id <- new_id(w)

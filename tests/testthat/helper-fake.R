@@ -2,9 +2,9 @@
 # httr2::local_mocked_responses(). They answer only the calls the package
 # makes, with response shapes taken from the two APIs' docs.
 
-test_cfg <- function(..., protocols_dir = tempfile("no-protocols-")) {
+test_cfg <- function(..., protocols_dir = tempfile("no-protocols-"), flex_host = "flex.test") {
   bridge_config(
-    elab_url = "https://elab.test", elab_key = "key", flex_host = "flex.test",
+    elab_url = "https://elab.test", elab_key = "key", flex_host = flex_host,
     state_file = tempfile(fileext = ".rds"), protocols_dir = protocols_dir, ...
   )
 }
