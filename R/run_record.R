@@ -199,10 +199,12 @@ write_run_record <- function(cfg, exp_id, run_id, run, commands, st) {
     })
   }
   low <- character()
+  used <- ""
   if (isTRUE(cfg$track_consumables)) {
     attempt("Consumables", {
       ch <- consumables_update(cfg, run, commands)
       low <- attr(ch, "low")
+      if (nrow(ch)) used <- paste(sprintf("%s: %s", ch[[1]], ch[[2]]), collapse = "; ")
       if (nrow(ch)) {
         ch$Before <- format(ch$Before)
         ch$After <- format(ch$After)
@@ -212,5 +214,5 @@ write_run_record <- function(cfg, exp_id, run_id, run, commands, st) {
     })
   }
   if (length(notes)) elab_append_body(cfg, exp_id, paste(vapply(notes, log_line, ""), collapse = ""))
-  invisible(list(notes = notes, summary = s, low = low, results = results))
+  invisible(list(notes = notes, summary = s, low = low, results = results, consumables = used))
 }

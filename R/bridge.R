@@ -75,7 +75,18 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
   params <- fields_to_params(exp$metadata)
   csv_id <- flex_upload_csv(cfg, csv)
   protocol_id <- flex_upload_protocol(cfg, protocol, csv_id, params, labware = labware)
-  analysis <- if (checking || isTRUE(cfg$deck_sheet)) flex_wait_analysis(cfg, protocol_id) else NULL
+  analysis <- if (checking || isTRUE(cfg$deck_sheet) || isTRUE(cfg$progress)) flex_wait_analysis(cfg, protocol_id) else NULL
+  plan <- tryCatch({
+    reagents <- read_reagents(protocol)
+    if (nrow(reagents)) reagent_plan(reagents, nrow(sel$samples), params, cfg$reagent_overage %||% 0.1)
+  }, error = function(e) {
+    message(sprintf("[%s] experiment %s: reagent list not read: %s", format(Sys.time()), exp_id, conditionMessage(e)))
+    NULL
+  })
+  if (length(attr(plan, "problems"))) {
+    input_checks <- rbind(input_checks, check_row("Reagents", "warning", paste(
+      "Some reagent volumes could not be worked out:", paste(attr(plan, "problems"), collapse = "; "))))
+  }
   if (checking) {
     checks <- with_checks(input_checks, prerun_checks(sel$samples, analysis, cfg$sample_labware))
     if (!attr(checks, "ok")) {
@@ -87,6 +98,16 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
 
   elab_add_tag(cfg, exp_id, paste0("flex-run:", run_id))
   elab_upload(cfg, exp_id, csv, "Sample sheet sent to the Flex")
+  if (!is.null(plan) && nrow(plan)) {
+    tryCatch(elab_upload(cfg, exp_id, reagent_sheet_file(plan, exp, sel$protocol_title,
+                                                         file.path(dir, sprintf("experiment_%s_reagent_prep.html", exp_id))),
+                         "Reagent prep sheet: what to prepare before loading the deck"),
+             error = function(e) message(sprintf("[%s] experiment %s: reagent sheet not attached: %s",
+                                                 format(Sys.time()), exp_id, conditionMessage(e))))
+  }
+  est <- if (isTRUE(cfg$progress) && length(analysis$commands)) {
+    tryCatch(estimate_run(analysis$commands, sel$protocol_title, runs_log(cfg)), error = function(e) NULL)
+  }
   deck_html <- ""
   if (isTRUE(cfg$deck_sheet)) {
     deck_html <- tryCatch({
@@ -111,6 +132,7 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
                      run_id, basename(protocol), nrow(sel$samples), next_step)),
     if (length(labware)) log_line(sprintf("Custom labware sent with the protocol: %s.",
                                           paste(basename(labware), collapse = ", "))),
+    estimate_html(est),
     sample_input_html(inp),
     if (!is.null(checks)) checks_html(checks),
     if (length(params)) {
@@ -119,10 +141,15 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
       )))
     },
     plate_barcode_html(cfg, exp),
+    reagent_html(plan),
     deck_html,
     "<h3>Samples</h3>",
     html_table(sel$samples)
   ))
+  if (isTRUE(cfg$live_steps) && !is.null(plan) && nrow(plan)) {
+    tryCatch(elab_add_step(cfg, exp_id, "Reagents prepared (see the reagent prep sheet).", finished = FALSE),
+             error = function(e) NULL)
+  }
   if (isTRUE(cfg$live_steps) && !isTRUE(cfg$auto_play)) {
     tryCatch(elab_add_step(cfg, exp_id, "Deck checked against the setup sheet, then Play pressed on the robot.", finished = FALSE),
              error = function(e) NULL)
@@ -131,6 +158,14 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
   st <- list(run_id = run_id, status = "idle", seen = 0L, done = 0L, protocol_item = sel$protocol_item,
              protocol_title = sel$protocol_title,
              samples = sel$samples[, intersect(c("elab_id", "name", "Well", "Destination well"), names(sel$samples))])
+  if (!is.null(est)) {
+    st$expected_steps <- est$steps
+    st$expected_seconds <- est$seconds
+    tryCatch(elab_set_experiment_fields(cfg, exp_id, list(
+      "Expected run time (min)" = list(type = "number", value = format(round(est$seconds / 60, 1)), readonly = TRUE)
+    ), group = "Flex run"), error = function(e) NULL)
+    st <- tryCatch(update_progress(cfg, exp_id, st, list(status = "idle")), error = function(e) st)
+  }
   if (isTRUE(cfg$equipment)) {
     eq <- tryCatch({
       state <- ensure_equipment(cfg, state)
@@ -224,6 +259,7 @@ bridge_poll <- function(cfg, exp_id, state = list(), progress_every = 25L) {
   st$status <- run$status
   st$seen <- st$seen + n_new
   st$done <- done
+  st <- update_progress(cfg, exp_id, st, run)
 
   if (run$status %in% flex_terminal_states) {
     bridge_finish(cfg, exp_id, st, run)
@@ -257,7 +293,7 @@ bridge_finish <- function(cfg, exp_id, st, run) {
     if (length(errs)) paste0(" Errors: ", paste(errs, collapse = "; ")) else ""
   )))
   exp <- tryCatch(elab_experiment(cfg, exp_id), error = function(e) list(id = exp_id))
-  record_run(cfg, exp_id, run_record_row(cfg, exp, st, run, rec$summary))
+  record_run(cfg, exp_id, run_record_row(cfg, exp, st, run, rec$summary, rec$consumables))
   if (!is.null(st$event_id)) {
     tryCatch(elab_end_booking(cfg, st$event_id, st$event_start %||% (Sys.time() - 3600)),
              error = function(e) message("Booking not shortened: ", conditionMessage(e)))
@@ -380,6 +416,10 @@ bridge_housekeeping <- function(cfg, state, now = Sys.time()) {
     if (ok) meta$last_labware_sync <- now
   }
   state$.meta <- meta
+  state <- tryCatch(weekly_report(cfg, state, now), error = function(e) {
+    message("Weekly report not written: ", conditionMessage(e))
+    state
+  })
   state <- tryCatch(results_watch(cfg, state), error = function(e) {
     message("Results folder not read: ", conditionMessage(e))
     state

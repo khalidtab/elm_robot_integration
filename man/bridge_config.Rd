@@ -37,6 +37,10 @@ bridge_config(
   barcodes_field = "Sample barcodes",
   sample_category = "Sample",
   capture_robot_runs = TRUE,
+  progress = TRUE,
+  reagent_overage = 0.1,
+  report_dir = Sys.getenv("ELMFLEX_REPORT_DIR", sub("[^/\\\\\\\\]*$", "reports",
+    state_file)),
   picker_url = Sys.getenv("ELMFLEX_PICKER_URL", "http://localhost:3838"),
   verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
   status_fix = "Need to be redone",
@@ -141,6 +145,17 @@ a plate layout.}
 \item{capture_robot_runs}{Give runs started on the robot (touchscreen or
 Opentrons App) an eLabFTW experiment and follow them (see
 [bridge_capture()]).}
+
+\item{progress}{Estimate the run time before sending (see
+[estimate_run()]) and keep a "Progress" field ("45\% done, about 8 min
+left") up to date while the run goes.}
+
+\item{reagent_overage}{Extra fraction of each reagent on the reagent prep
+sheet (see [reagent_plan()]); 0.1 makes 10\% more.}
+
+\item{report_dir}{Folder for the weekly class report (see
+[class_report()]); `""` turns the weekly report off. Default from
+`ELMFLEX_REPORT_DIR`, else a `reports` folder next to `state_file`.}
 
 \item{picker_url}{Address of the always-on sample picker (see
 [run_picker()]), linked from Flex templates and the team announcement

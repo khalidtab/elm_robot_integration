@@ -53,6 +53,14 @@
 #'   links the matching samples before the run (see [sample_input()]).
 #' @param sample_category Item category for samples the bridge creates from
 #'   a plate layout.
+#' @param progress Estimate the run time before sending (see
+#'   [estimate_run()]) and keep a "Progress" field ("45\% done, about 8 min
+#'   left") up to date while the run goes.
+#' @param reagent_overage Extra fraction of each reagent on the reagent prep
+#'   sheet (see [reagent_plan()]); 0.1 makes 10\% more.
+#' @param report_dir Folder for the weekly class report (see
+#'   [class_report()]); `""` turns the weekly report off. Default from
+#'   `ELMFLEX_REPORT_DIR`, else a `reports` folder next to `state_file`.
 #' @param capture_robot_runs Give runs started on the robot (touchscreen or
 #'   Opentrons App) an eLabFTW experiment and follow them (see
 #'   [bridge_capture()]).
@@ -128,6 +136,9 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
                           barcodes_field = "Sample barcodes",
                           sample_category = "Sample",
                           capture_robot_runs = TRUE,
+                          progress = TRUE,
+                          reagent_overage = 0.1,
+                          report_dir = Sys.getenv("ELMFLEX_REPORT_DIR", sub("[^/\\\\]*$", "reports", state_file)),
                           picker_url = Sys.getenv("ELMFLEX_PICKER_URL", "http://localhost:3838"),
                           verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
                           status_fix = "Need to be redone",
@@ -186,6 +197,8 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
       sample_category = sample_category,
       picker_url = picker_url,
       capture_robot_runs = capture_robot_runs,
+      progress = progress,
+      reagent_overage = reagent_overage,
       verify_ssl = verify_ssl,
       status_fix = status_fix,
       status_pause = status_pause,
@@ -205,7 +218,8 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
       track_consumables = track_consumables,
       consumables_category = consumables_category,
       results_dir = results_dir,
-      run_log = run_log
+      run_log = run_log,
+      report_dir = report_dir
     ),
     class = "elmflex_config"
   )
