@@ -63,7 +63,7 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     }
     if (n == 4 && parts[3] == "uploads" && verb == "GET") {
       up <- w$uploads[[e]][[as.integer(parts[4]) - 5000]]
-      return(httr2::response(200L, body = charToRaw(paste(up$text, collapse = "\n"))))
+      return(httr2::response(200L, body = up$raw %||% charToRaw(paste(up$text, collapse = "\n"))))
     }
     if (n == 4 && parts[3] == "experiments_links") {
       w$experiments[[e]]$experiments_links <- c(w$experiments[[e]]$experiments_links, list(list(entityid = as.integer(parts[4]))))
@@ -101,6 +101,11 @@ fake_elab_extra <- function(w, req, u, parts, verb, body) {
     return(json_resp(list()))
   }
 
+  if (identical(parts, c("teams", "current"))) {
+    if (is.null(w$team)) return(json_resp(list(id = 1L, name = "Lab")))
+    if (verb == "PATCH") for (f in names(body)) w$team[[f]] <- body[[f]]
+    return(json_resp(w$team))
+  }
   if (parts[1] == "items") {
     if (n == 1 && verb == "GET") {
       ext <- u$query$extended

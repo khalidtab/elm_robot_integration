@@ -48,6 +48,18 @@
 #'   Env: `ELABFTW_TZ`, default this computer's zone.
 #' @param barcode_field Extra field holding a sample's barcode.
 #' @param plate_barcode_field Experiment extra field for a plate barcode.
+#' @param barcodes_field Experiment extra field where students scan or paste
+#'   sample barcodes (separated by commas, spaces or new lines); the bridge
+#'   links the matching samples before the run (see [sample_input()]).
+#' @param sample_category Item category for samples the bridge creates from
+#'   a plate layout.
+#' @param capture_robot_runs Give runs started on the robot (touchscreen or
+#'   Opentrons App) an eLabFTW experiment and follow them (see
+#'   [bridge_capture()]).
+#' @param picker_url Address of the always-on sample picker (see
+#'   [run_picker()]), linked from Flex templates and the team announcement
+#'   by [elab_setup()]. `""` leaves the link out. Default from
+#'   `ELMFLEX_PICKER_URL`, else `http://localhost:3838`.
 #' @param verify_ssl Set `FALSE` for a local eLabFTW with a self-signed
 #'   certificate. Env: `ELABFTW_VERIFY_SSL`.
 #' @param status_fix Status an experiment gets when the pre-run checks stop
@@ -113,6 +125,10 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
                           elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
                           barcode_field = "Barcode",
                           plate_barcode_field = "Plate barcode",
+                          barcodes_field = "Sample barcodes",
+                          sample_category = "Sample",
+                          capture_robot_runs = TRUE,
+                          picker_url = Sys.getenv("ELMFLEX_PICKER_URL", "http://localhost:3838"),
                           verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
                           status_fix = "Need to be redone",
                           status_pause = "Pause Flex",
@@ -166,6 +182,10 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
       elab_tz = elab_tz,
       barcode_field = barcode_field,
       plate_barcode_field = plate_barcode_field,
+      barcodes_field = barcodes_field,
+      sample_category = sample_category,
+      picker_url = picker_url,
+      capture_robot_runs = capture_robot_runs,
       verify_ssl = verify_ssl,
       status_fix = status_fix,
       status_pause = status_pause,

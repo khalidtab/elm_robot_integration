@@ -1,5 +1,7 @@
 #!/bin/bash
-# Control the elmflex bridge background service.
+# Control the elmflex background services: the bridge and the sample
+# picker (http://localhost:3838). restart, stop, start and uninstall act on
+# both.
 #   elmflex-service.sh status            is it running? last log lines
 #   elmflex-service.sh log               follow the log (Ctrl+C to stop watching)
 #   elmflex-service.sh restart           restart (after changing ~/.Renviron)
@@ -11,6 +13,9 @@ set -euo pipefail
 LABEL="org.elmflex.bridge"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/elmflex/bridge.log"
+PLABEL="org.elmflex.picker"
+PPLIST="$HOME/Library/LaunchAgents/$PLABEL.plist"
+PLOG="$HOME/Library/Logs/elmflex/picker.log"
 RENV="$HOME/.Renviron"
 DOMAIN="gui/$(id -u)"
 
@@ -19,7 +24,11 @@ set_host() {
   echo "FLEX_HOST=$1" >> "$RENV.tmp"
   mv "$RENV.tmp" "$RENV"; chmod 600 "$RENV"
 }
-restart() { launchctl kickstart -k "$DOMAIN/$LABEL"; echo "Restarted."; }
+restart() {
+  launchctl kickstart -k "$DOMAIN/$LABEL"
+  [ -f "$PPLIST" ] && launchctl kickstart -k "$DOMAIN/$PLABEL" 2>/dev/null || true
+  echo "Restarted."
+}
 
 case "${1:-status}" in
   status)
@@ -29,11 +38,22 @@ case "${1:-status}" in
       echo "Not loaded. Run: launchctl bootstrap $DOMAIN \"$PLIST\""
     fi
     echo "Robot: $(grep -E '^FLEX_HOST=' "$RENV" | tail -1 | cut -d= -f2-)"
-    echo "--- last log lines ($LOG)"; tail -15 "$LOG" 2>/dev/null || echo "(no log yet)" ;;
+    echo "--- last log lines ($LOG)"; tail -15 "$LOG" 2>/dev/null || echo "(no log yet)"
+    if [ -f "$PPLIST" ]; then
+      if curl -s -m 3 -o /dev/null "http://localhost:${ELMFLEX_PICKER_PORT:-3838}"; then
+        echo "Sample picker: running at http://localhost:${ELMFLEX_PICKER_PORT:-3838}"
+      else
+        echo "Sample picker: not answering. Last lines of $PLOG:"; tail -5 "$PLOG" 2>/dev/null || true
+      fi
+    fi ;;
   log) tail -n 50 -f "$LOG" ;;
   restart) restart ;;
-  stop) launchctl bootout "$DOMAIN/$LABEL" && echo "Stopped (starts again at next login, or run: $0 start)." ;;
-  start) launchctl bootstrap "$DOMAIN" "$PLIST" && echo "Started." ;;
+  stop)
+    launchctl bootout "$DOMAIN/$PLABEL" 2>/dev/null || true
+    launchctl bootout "$DOMAIN/$LABEL" && echo "Stopped (starts again at next login, or run: $0 start)." ;;
+  start)
+    [ -f "$PPLIST" ] && launchctl bootstrap "$DOMAIN" "$PPLIST" 2>/dev/null || true
+    launchctl bootstrap "$DOMAIN" "$PLIST" && echo "Started." ;;
   practice) set_host simulator; restart; echo "Now in practice mode (simulated robot)." ;;
   robot)
     [ -n "${2:-}" ] || { echo "Usage: $0 robot <address shown in the Opentrons App>"; exit 1; }
@@ -43,6 +63,7 @@ case "${1:-status}" in
     set_host "$2"; restart; echo "Now using the Flex at $2." ;;
   uninstall)
     launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-    rm -f "$PLIST"; echo "Service removed. Settings in $RENV and logs in $LOG are kept." ;;
-  *) sed -n 2,10p "$0"; exit 1 ;;
+    launchctl bootout "$DOMAIN/$PLABEL" 2>/dev/null || true
+    rm -f "$PLIST" "$PPLIST"; echo "Services removed. Settings in $RENV and logs in $LOG are kept." ;;
+  *) sed -n 2,12p "$0"; exit 1 ;;
 esac

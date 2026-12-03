@@ -17,7 +17,15 @@
 #'   practice consumables (tips and plates) that practice runs count down.
 #'   "Practice sample FAIL" makes a practice run fail on purpose, and
 #'   "Practice sample TOO MUCH" (500 uL, more than a well holds) is stopped
-#'   by the pre-run checks.
+#'   by the pre-run checks. The practice protocol gets an example plate
+#'   layout (`practice_plate_layout.csv`) to try the plate layout input
+#'   with; one of its rows is a sample that does not exist yet, so the
+#'   bridge creates it.
+#' * the "Sample barcodes" field and the sample picker link on Flex
+#'   experiment templates made by an older elmflex (see
+#'   [templates_upgrade()]);
+#' * a team announcement with the sample picker's address
+#'   (`cfg$picker_url`), added to any announcement already there.
 #'
 #' Needs an API key of a user who can change the team's statuses and
 #' categories (a team admin).
@@ -36,7 +44,7 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
                     stringsAsFactors = FALSE)
   note <- function(what, name, id, action) {
     log[nrow(log) + 1, ] <<- list(what, name, as.integer(id), action)
-    message(sprintf("%-10s %-40s %s (id %s)", what, name, action, id))
+    message(sprintf("%-10s %-40s %s%s", what, name, action, if (is.na(id)) "" else sprintf(" (id %s)", id)))
   }
 
   colors <- c("29AEB9", "FFA500", "54AA08", "C0392B", "8E44AD", "F1C40F", "1ABC9C", "7F8C8D")
@@ -72,6 +80,17 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
       note("protocol", name, prot[[1]]$id, if (nrow(done)) "created" else "exists")
       tid <- protocol_template_id(cfg, prot[[1]]$id)
       if (!is.na(tid)) note("template", paste0("Flex: ", name), tid, if (nrow(done)) "created" else "exists")
+      # An example plate layout students download from the practice
+      # protocol and attach to their experiment.
+      ups <- tryCatch(elab_uploads(cfg, "items", prot[[1]]$id, current = TRUE), error = function(e) list())
+      lay <- Filter(function(u) identical(u$real_name, "practice_plate_layout.csv"), ups)
+      if (length(lay)) {
+        note("layout", "practice_plate_layout.csv", lay[[1]]$id, "exists")
+      } else {
+        elab_upload_to(cfg, "items", prot[[1]]$id, system.file("practice", "practice_plate_layout.csv", package = "elmflex"),
+                       "Example plate layout: download it, attach it to your experiment, and set Ready for Flex")
+        note("layout", "practice_plate_layout.csv", prot[[1]]$id, "created")
+      }
     }
 
     existing <- Filter(function(i) identical(i$category_title, sample_category), elab_items(cfg))
@@ -116,6 +135,13 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
       note("consumable", cons$title, id, "created")
     }
   }
+  for (tid in templates_upgrade(cfg)) note("template", "Sample barcodes field and picker link added", tid, "updated")
+  if (nzchar(cfg$picker_url %||% "")) {
+    a <- elab_team_announcement(cfg, sprintf(
+      "Flex sample picker (on the robot computer): %s . Or attach a plate layout, or scan barcodes into the Sample barcodes field.",
+      cfg$picker_url), cfg$picker_url)
+    note("announcement", "Sample picker link", NA, a)
+  }
   print(log, row.names = FALSE)
   invisible(log)
 }
@@ -140,6 +166,36 @@ practice_consumables <- function() {
 practice_sync <- function(cfg, dir, eq_id) {
   cfg$flex_url <- sprintf("http://%s:31950", simulator_host)
   with_flex_simulator(protocol_sync(cfg, dir = dir, equipment_id = eq_id))
+}
+
+#' Add a line to the team announcement
+#'
+#' The team announcement shows at the top of eLabFTW for everyone in the
+#' team. The line is added to what is already there, once: nothing changes
+#' when the announcement already contains `key`.
+#' @param cfg A [bridge_config()].
+#' @param text Line to add.
+#' @param key Text that shows the line is already there.
+#' @return "created", "exists", or "skipped" (this eLabFTW's API has no
+#'   team announcement, or refused the change; add it by hand in the Admin
+#'   panel then).
+#' @export
+elab_team_announcement <- function(cfg, text, key = text) {
+  team <- tryCatch(elab_json(elab_req(cfg, "teams", "current")), error = function(e) NULL)
+  if (is.null(team) || !"announcement" %in% names(team)) {
+    message("No team announcement in this eLabFTW's API; add the line by hand in the Admin panel: ", text)
+    return("skipped")
+  }
+  old <- team$announcement %||% ""
+  if (grepl(key, old, fixed = TRUE)) return("exists")
+  new <- if (nzchar(trimws(old))) paste(old, text, sep = "\n") else text
+  tryCatch({
+    elab_patch(cfg, "teams", "current", fields = list(announcement = new))
+    "created"
+  }, error = function(e) {
+    message("Team announcement not changed (", conditionMessage(e), "); add the line by hand in the Admin panel: ", text)
+    "skipped"
+  })
 }
 
 #' Find or create an experiment status

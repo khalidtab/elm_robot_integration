@@ -30,10 +30,35 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
   }
   clear_lock_note(exp_id)
   checking <- isTRUE(cfg$pre_run_checks)
-  sel <- experiment_samples(cfg, exp, check = !checking)
-  checks <- if (checking) prerun_checks(sel$samples) else NULL
+  # A plate layout or scanned barcodes link (and create) samples first, so
+  # the checks below see the result.
+  inp <- tryCatch(sample_input(cfg, exp), error = function(e) {
+    if (is_lock_error(e)) stop(e)
+    list(layout = NULL, checks = check_row("Sample input", "problem", conditionMessage(e)),
+         linked = integer(), created = integer(), changed = FALSE)
+  })
+  input_checks <- inp$checks
+  if (any(input_checks$Result == "problem")) {
+    attr(input_checks, "ok") <- FALSE
+    reject_experiment(cfg, exp_id, input_checks, sample_input_html(inp))
+    return(state)
+  }
+  if (isTRUE(inp$changed)) exp <- elab_experiment(cfg, exp_id)
+  has_layout <- !is.null(inp$layout)
+  sel <- experiment_samples(cfg, exp, check = !checking && !has_layout)
+  sel$samples <- apply_layout(sel$samples, inp$layout)
+  left_out <- attr(sel$samples, "not_in_layout")
+  if (length(left_out)) {
+    input_checks <- rbind(input_checks, check_row("Plate layout", "warning", sprintf(
+      "Linked but not in the plate layout, so placed in free wells: %s.", few(left_out))))
+  }
+  if (!checking && has_layout && anyDuplicated(sel$samples$Well)) {
+    stop("Two samples share a well: ", paste(unique(sel$samples$Well[duplicated(sel$samples$Well)]), collapse = ", "),
+         call. = FALSE)
+  }
+  checks <- if (checking) with_checks(input_checks, prerun_checks(sel$samples)) else NULL
   if (checking && !attr(checks, "ok")) {
-    reject_experiment(cfg, exp_id, checks)
+    reject_experiment(cfg, exp_id, checks, sample_input_html(inp))
     return(state)
   }
 
@@ -52,9 +77,9 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
   protocol_id <- flex_upload_protocol(cfg, protocol, csv_id, params, labware = labware)
   analysis <- if (checking || isTRUE(cfg$deck_sheet)) flex_wait_analysis(cfg, protocol_id) else NULL
   if (checking) {
-    checks <- prerun_checks(sel$samples, analysis, cfg$sample_labware)
+    checks <- with_checks(input_checks, prerun_checks(sel$samples, analysis, cfg$sample_labware))
     if (!attr(checks, "ok")) {
-      reject_experiment(cfg, exp_id, checks)
+      reject_experiment(cfg, exp_id, checks, sample_input_html(inp))
       return(state)
     }
   }
@@ -86,6 +111,7 @@ bridge_submit <- function(cfg, exp_id, state = list()) {
                      run_id, basename(protocol), nrow(sel$samples), next_step)),
     if (length(labware)) log_line(sprintf("Custom labware sent with the protocol: %s.",
                                           paste(basename(labware), collapse = ", "))),
+    sample_input_html(inp),
     if (!is.null(checks)) checks_html(checks),
     if (length(params)) {
       paste0("<h3>Parameters</h3>", html_table(data.frame(
@@ -202,6 +228,8 @@ bridge_poll <- function(cfg, exp_id, state = list(), progress_every = 25L) {
   if (run$status %in% flex_terminal_states) {
     bridge_finish(cfg, exp_id, st, run)
     state[[key]] <- NULL
+    # Not to be taken for a run started on the robot later.
+    if (!is.null(state$.meta$known_runs)) state$.meta$known_runs <- unique(c(state$.meta$known_runs, st$run_id))
   } else {
     state[[key]] <- st
   }
@@ -252,7 +280,8 @@ bridge_finish <- function(cfg, exp_id, st, run) {
 #'
 #' Imports new or changed protocols and labware and refreshes the Flex
 #' equipment item when due, picks up plate reader files, sends every
-#' experiment in `cfg$status_ready` to the robot, acts on pause, resume and
+#' experiment in `cfg$status_ready` to the robot, gives runs started on the
+#' robot an experiment (see [bridge_capture()]), acts on pause, resume and
 #' stop requests, then updates every experiment in `cfg$status_running`. Errors on one experiment are
 #' written to that experiment and do not stop the others.
 #'
@@ -273,6 +302,12 @@ bridge_tick <- function(cfg) {
         state
       }
     )
+  }
+  if (isTRUE(cfg$capture_robot_runs)) {
+    state <- tryCatch(bridge_capture(cfg, state), error = function(e) {
+      message(sprintf("[%s] robot run list not read: %s", format(Sys.time()), conditionMessage(e)))
+      state
+    })
   }
   for (action in names(control_statuses(cfg))) {
     for (exp in elab_experiments_with_status(cfg, control_statuses(cfg)[[action]])) {
