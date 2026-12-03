@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Opens eLabFTW and the sample picker in the browser at login, once they
+  answer. install-flexlab.sh fills in the @...@ values and copies this to
+  ~/Library/LaunchAgents/. Turn it off with: elmflex-service.sh open-at-login off
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.elmflex.open</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@WORK_DIR@/open-flex-lab.sh</string>
+    <string>--login</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>StandardOutPath</key>
+  <string>@LOG_DIR@/open.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG_DIR@/open.log</string>
+</dict>
+</plist>

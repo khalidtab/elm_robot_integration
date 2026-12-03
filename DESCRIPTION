@@ -1,6 +1,6 @@
 Package: elmflex
 Title: Bridge Between eLabFTW and the Opentrons Flex
-Version: 0.8.0
+Version: 0.9.0
 Authors@R: person("Khaled", role = c("aut", "cre"), email = "36083988+khalidtab@users.noreply.github.com")
 Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
     runtime parameter, then writes run progress and the final run log back to
@@ -18,7 +18,8 @@ Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
     runs per student and protocol. For the robot computer it also creates
     student accounts from a class list, checks every minute that the bridge
     and picker are running (with a menu-bar icon and a warning banner in
-    eLabFTW), and makes nightly, restore-tested backups of eLabFTW.
+    eLabFTW), makes nightly, restore-tested backups of eLabFTW, and opens
+    eLabFTW and the picker in the browser after each login.
 License: LGPL-2.1
 Encoding: UTF-8
 Imports:

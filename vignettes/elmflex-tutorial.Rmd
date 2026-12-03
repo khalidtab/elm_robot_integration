@@ -847,6 +847,29 @@ elmflex_health(dir = "~/Library/Application Support/elmflex")$checks
 Settings: `ELMFLEX_STALE_AFTER` (seconds, default 300) and
 `ELMFLEX_PICKER_URL` in `~/.Renviron`.
 
+### eLabFTW and the picker open by themselves
+
+`install-bridge.sh` ends by running `install-flexlab.sh`, which:
+
+* opens eLabFTW and the sample picker in the browser right away;
+* opens them again after every login, as soon as they answer (Docker and
+  eLabFTW can take a few minutes after a restart). Pages that the browser
+  already shows (Safari, Orion, Chrome, Edge, Brave, Arc, Vivaldi) are not
+  opened twice; the first time, macOS asks
+  whether the script may look at the browser's tabs;
+* puts a **Flex Lab** icon on the Desktop and in the Dock that opens both
+  pages any time.
+
+Turn the opening at login off (or on again) with
+`elmflex-service.sh open-at-login off` (or `on`). More pages, such as the
+scheduler, can be added in `~/Library/Application Support/elmflex/flexlab.conf`
+(`EXTRA_URLS`).
+
+After installing a new version of elmflex by hand, restart the services
+(`elmflex-service.sh restart`): a running picker still uses the old
+version's files and shows an error page until it is restarted.
+`install-bridge.sh` does this itself.
+
 ## 19. Backups and restore
 
 On the robot Mac, run once:
