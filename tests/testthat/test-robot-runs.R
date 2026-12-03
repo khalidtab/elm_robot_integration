@@ -8,6 +8,12 @@ test_that("a run started on the robot gets an experiment that is followed to the
   s$w$items[["10"]]$title <- "eLabFTW sample transfer (example)"
   s$w$categories <- list(list(id = 1, title = "Flex protocol"), list(id = 2, title = "Sample"))
   cfg <- test_cfg(flex_host = "simulator", equipment = FALSE, capture_robot_runs = TRUE)
+  # The protocol's template, with the students' how-to.
+  s$w$templates <- list("60" = list(
+    id = 60, title = "Flex: eLabFTW sample transfer (example)", links = list(list(entityid = 10)),
+    body = paste0("<h2>From template</h2>", template_howto_html(cfg), "<p>end</p>"),
+    metadata = set_extra_fields(NULL, list("Flex protocol item" = list(type = "number", value = "10")))
+  ))
 
   # A run that was on the robot before the bridge looked is left alone.
   old <- sim_touchscreen_run(s$sim, data.frame(name = "Old", Well = "A1"))
@@ -27,6 +33,8 @@ test_that("a run started on the robot gets an experiment that is followed to the
   linked <- vapply(e$items_links, function(l) as.integer(l$entityid), 1L)
   expect_setequal(linked, c(10L, 11L, 12L))
   expect_match(e$body, "started on the robot", fixed = TRUE)
+  expect_false(grepl("How to run this on the Flex", e$body, fixed = TRUE))
+  expect_match(e$body, "<h2>From template</h2>", fixed = TRUE)
   ups <- vapply(s$w$uploads[[as.character(e$id)]], `[[`, "", "name")
   expect_true("samples_from_touchscreen.csv" %in% ups)
 

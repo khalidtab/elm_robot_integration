@@ -82,7 +82,10 @@ capture_run <- function(cfg, run, state) {
     httr2::req_body_json(body, auto_unbox = TRUE) |>
     httr2::req_perform()
   exp_id <- as.integer(sub(".*/", "", httr2::resp_header(resp, "Location")))
-  elab_patch_experiment(cfg, exp_id, list(title = title))
+  # The template's how-to is for students starting a run from eLabFTW.
+  made <- elab_experiment(cfg, exp_id)
+  body <- gsub(paste0("(?s)<h3>", howto_heading, "</h3>\\s*<ol>.*?</ol>"), "", made$body %||% "", perl = TRUE)
+  elab_patch_experiment(cfg, exp_id, c(list(title = title), if (!identical(body, made$body %||% "")) list(body = body)))
   elab_add_tag(cfg, exp_id, paste0("flex-run:", run_id))
   elab_add_tag(cfg, exp_id, "robot-started")
   exp <- elab_experiment(cfg, exp_id)

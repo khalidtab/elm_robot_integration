@@ -44,7 +44,7 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
                     stringsAsFactors = FALSE)
   note <- function(what, name, id, action) {
     log[nrow(log) + 1, ] <<- list(what, name, as.integer(id), action)
-    message(sprintf("%-10s %-40s %s (id %s)", what, name, action, id))
+    message(sprintf("%-10s %-40s %s%s", what, name, action, if (is.na(id)) "" else sprintf(" (id %s)", id)))
   }
 
   colors <- c("29AEB9", "FFA500", "54AA08", "C0392B", "8E44AD", "F1C40F", "1ABC9C", "7F8C8D")

@@ -7,7 +7,8 @@
 library(shiny)
 library(elmflex)
 
-cfg <- bridge_config()
+# The picker only talks to eLabFTW, so it runs without a robot address.
+cfg <- bridge_config(flex_host = Sys.getenv("FLEX_HOST", "simulator"))
 
 load_items <- function() {
   items <- elab_items(cfg)
