@@ -26,6 +26,7 @@ fake_docker_env <- function(up = TRUE) {
   writeLines("SECRET_KEY=s3cret", file.path(el, ".env"))
   wd <- file.path(root, "wd"); dir.create(wd)
   writeLines("exp,status", file.path(wd, "runs_log.csv"))
+  writeLines("ELABFTW_API_KEY=secret", file.path(root, ".Renviron"))
   list(root = root, bin = bin, el = el, wd = wd, dest = file.path(root, "backups"))
 }
 
@@ -58,6 +59,9 @@ test_that("a backup holds the database, uploads, settings and checksums", {
   expect_equal(st$last_result, "ok")
   expect_equal(st$last_backup, b)
   expect_equal(as.character(file.mode(b)), "700")
+  expect_equal(as.character(file.mode(env$dest)), "700")
+  expect_equal(as.character(file.mode(file.path(b, "db.sql.gz"))), "600")
+  expect_false(file.exists(file.path(b, "elmflex", "Renviron"))) # API key left out by default
 
   # The restore script checks the checksums before anything else.
   expect_equal(run_sh(env, "restore-elabftw.sh", "--list")$status, 0L)

@@ -69,7 +69,7 @@ elmflex_health <- function(cfg = NULL, dir = ".", stale_after = 300, picker_url 
   } else if (is.null(hb)) {
     add("bridge", "down", "Has not run yet (no heartbeat file).")
   } else {
-    t <- parse_time(hb$time)
+    t <- iso_time(hb$time)
     age <- as.numeric(difftime(Sys.time(), t, units = "secs"))
     mode <- if (isTRUE(hb$practice)) " (practice mode)" else ""
     if (is.na(age) || age > stale_after) {
@@ -129,7 +129,8 @@ elmflex_health <- function(cfg = NULL, dir = ".", stale_after = 300, picker_url 
   bridge_down <- any(checks$name == "bridge" & checks$level == "down")
   res <- list(checked = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"), overall = overall, checks = checks,
               bridge_down_since = if (bridge_down) prev$bridge_down_since %||% hb$time %||% format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
-              banner_on = isTRUE(prev$banner_on))
+              banner_on = isTRUE(prev$banner_on), banner_text = prev$banner_text,
+              saved_announcement = prev$saved_announcement)
 
   if (banner && have_cfg && elab_ok) res <- update_banner(cfg, res, bridge_down)
   if (notify && !identical(prev$overall, overall) && !is.null(prev$overall)) {
@@ -144,36 +145,51 @@ elmflex_health <- function(cfg = NULL, dir = ".", stale_after = 300, picker_url 
   invisible(res)
 }
 
+# Short: eLabFTW keeps at most 255 characters of announcement, and the
+# picker's address is usually there too.
 banner_text <- function(since) {
-  sprintf(paste0("The Opentrons Flex bridge is not running (since %s). Runs started now will NOT be ",
-                 "logged in eLabFTW. Please do not start a Flex run and tell the lab manager."),
-          format(parse_time(since), "%b %d %H:%M"))
+  sprintf("Flex bridge NOT running since %s: runs will not be logged. Do not start a Flex run.",
+          format(iso_time(since), "%b %d %H:%M"))
 }
 
-banner_key <- "The Opentrons Flex bridge is not running"
+banner_key <- "Flex bridge NOT running"
+announcement_max <- 255L
 
 # The warning goes first, above whatever the announcement already says
-# (such as the picker's address), and only that line is taken out again.
+# (such as the picker's address). When the bridge is back, the old
+# announcement is put back if nobody changed it meanwhile; otherwise only
+# the warning line is taken out. A failed write is logged and retried on
+# the next check.
 update_banner <- function(cfg, res, bridge_down) {
-  if (bridge_down && !res$banner_on) {
-    team <- elab_json(elab_req(cfg, "teams", "current"))
-    old <- drop_banner(team$announcement %||% "")
-    new <- paste(c(banner_text(res$bridge_down_since), if (nzchar(old)) old), collapse = "\n")
-    elab_patch(cfg, "teams", "current", fields = list(announcement = new))
-    equipment_bridge_field(cfg, sprintf("NOT RUNNING since %s", format(parse_time(res$bridge_down_since), "%Y-%m-%d %H:%M")))
-    res$banner_on <- TRUE
-    message(format(Sys.time()), " bridge down: banner shown in eLabFTW")
-  } else if (!bridge_down && res$banner_on) {
-    team <- elab_json(elab_req(cfg, "teams", "current"))
-    now <- team$announcement %||% ""
-    if (grepl(banner_key, now, fixed = TRUE)) {
-      elab_patch(cfg, "teams", "current", fields = list(announcement = drop_banner(now)))
+  tryCatch({
+    if (bridge_down && !res$banner_on) {
+      team <- elab_json(elab_req(cfg, "teams", "current"))
+      old <- drop_banner(team$announcement %||% "")
+      warn <- banner_text(res$bridge_down_since)
+      rest <- if (nzchar(old)) substr(old, 1, max(0L, announcement_max - nchar(warn) - 1L)) else ""
+      new <- paste(c(warn, if (nzchar(rest)) rest), collapse = "\n")
+      elab_patch(cfg, "teams", "current", fields = list(announcement = new))
+      res$banner_on <- TRUE
+      res$banner_text <- new
+      res$saved_announcement <- old
+      equipment_bridge_field(cfg, sprintf("NOT RUNNING since %s", format(iso_time(res$bridge_down_since), "%Y-%m-%d %H:%M")))
+      message(format(Sys.time()), " bridge down: banner shown in eLabFTW")
+    } else if (!bridge_down && res$banner_on) {
+      team <- elab_json(elab_req(cfg, "teams", "current"))
+      now <- team$announcement %||% ""
+      back <- if (identical(now, res$banner_text %||% NA)) res$saved_announcement %||% "" else drop_banner(now)
+      if (!identical(back, now)) elab_patch(cfg, "teams", "current", fields = list(announcement = back))
+      res$banner_on <- FALSE
+      res$banner_text <- NULL
+      res$saved_announcement <- NULL
+      equipment_bridge_field(cfg, sprintf("Running (back since %s)", format(Sys.time(), "%Y-%m-%d %H:%M")))
+      message(format(Sys.time()), " bridge back: banner removed")
     }
-    equipment_bridge_field(cfg, sprintf("Running (back since %s)", format(Sys.time(), "%Y-%m-%d %H:%M")))
-    res$banner_on <- FALSE
-    message(format(Sys.time()), " bridge back: banner removed")
-  }
-  res
+    res
+  }, error = function(e) {
+    message(format(Sys.time()), " could not change the eLabFTW banner: ", api_message(e))
+    res
+  })
 }
 
 drop_banner <- function(text) {
@@ -202,7 +218,7 @@ menubar_text <- function(res, cfg) {
   menu <- sprintf("%s %s: %s | size=13", dot[rows$level], rows$name, gsub("|", "/", rows$detail, fixed = TRUE))
   elab <- if (!inherits(cfg, "error")) cfg$elab_url else "https://localhost"
   c(paste(dot[[res$overall]], title, "| size=13"), "---", menu, "---",
-    sprintf("Checked %s | size=11 color=gray", format(parse_time(res$checked), "%H:%M:%S")),
+    sprintf("Checked %s | size=11 color=gray", format(iso_time(res$checked), "%H:%M:%S")),
     paste0("Open eLabFTW | href=", elab))
 }
 
@@ -223,7 +239,9 @@ http_status <- function(url, headers = character()) {
   if (is.null(r)) NA_integer_ else as.integer(httr2::resp_status(r))
 }
 
-parse_time <- function(x) {
+# ISO 8601 time with a UTC offset, as written by write_heartbeat(). (Not
+# run_record.R's parse_time(), which reads robot times as UTC.)
+iso_time <- function(x) {
   if (is.null(x) || !length(x)) return(as.POSIXct(NA))
   x <- sub("([+-]\\d\\d):?(\\d\\d)$", "\\1\\2", as.character(x))
   as.POSIXct(x, format = "%Y-%m-%dT%H:%M:%S%z")

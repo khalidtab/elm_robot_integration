@@ -17,6 +17,11 @@ health_handler <- function(w) {
     if (identical(p, c("users", "me"))) return(json_resp(list(userid = 1L)))
     if (identical(p, c("teams", "current")) && verb == "GET") return(json_resp(w$team))
     if (identical(p, c("teams", "current")) && verb == "PATCH") {
+      # Like eLabFTW 6.1.1: teams.announcement is varchar(255).
+      if (nchar(body$announcement) > 255) {
+        return(json_resp(list(code = 500L, message = "Internal Server Error",
+                              description = "Data too long for column 'announcement'"), 500L))
+      }
       w$team$announcement <- body$announcement
       return(json_resp(w$team))
     }
@@ -41,7 +46,7 @@ test_that("the bridge writes a heartbeat after each pass", {
   cfg <- test_cfg(sync_protocols = FALSE, equipment = FALSE, sync_labware = FALSE)
   suppressMessages(bridge_run(cfg, ticks = 1))
   hb <- jsonlite::read_json(elmflex:::heartbeat_path(cfg))
-  expect_lt(abs(as.numeric(difftime(Sys.time(), elmflex:::parse_time(hb$time), units = "secs"))), 30)
+  expect_lt(abs(as.numeric(difftime(Sys.time(), elmflex:::iso_time(hb$time), units = "secs"))), 30)
   expect_type(hb$ok, "logical")
 })
 
@@ -61,7 +66,7 @@ test_that("health shows a banner while the bridge is down and puts the old one b
   beat(cfg, 600)
   r <- h()
   expect_equal(r$overall, "down")
-  expect_match(w$team$announcement, "^The Opentrons Flex bridge is not running.*\nLab meeting Friday$")
+  expect_match(w$team$announcement, "^Flex bridge NOT running since .*\nLab meeting Friday$")
   expect_match(extra_fields(w$item$metadata)$Bridge, "^NOT RUNNING since")
   expect_match(readLines(file.path(dir, "menubar.txt"), encoding = "UTF-8")[1], "NOT READY")
   n <- w$writes
@@ -123,4 +128,50 @@ test_that("health copes with a bridge that never ran and a missing setting", {
   r <- suppressMessages(elmflex_health(NULL, dir = dir, picker_url = "", notify = FALSE))
   expect_equal(r$overall, "down")
   expect_match(r$checks$detail[1], "ELABFTW_URL")
+})
+
+test_that("a heartbeat written in a non-UTC time zone reads as fresh", {
+  w <- health_world()
+  httr2::local_mocked_responses(health_handler(w))
+  cfg <- test_cfg(flex_host = "simulator")
+  dir <- tempfile(); dir.create(dir)
+  old <- Sys.getenv("TZ"); on.exit(Sys.setenv(TZ = old))
+  Sys.setenv(TZ = "America/Edmonton")
+  beat(cfg, 5)
+  r <- suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
+  expect_equal(r$checks$level[1], "ok")
+  expect_match(r$checks$detail[1], "last pass \\d+ s ago")
+})
+
+test_that("the banner fits in 255 characters and the full announcement comes back", {
+  w <- health_world()
+  long <- paste("Flex sample picker (on the robot computer): http://localhost:3838 .",
+                strrep("Or attach a plate layout, or scan barcodes. ", 3)) # 200 characters
+  w$team$announcement <- long
+  httr2::local_mocked_responses(health_handler(w))
+  cfg <- test_cfg(flex_host = "simulator")
+  dir <- tempfile(); dir.create(dir)
+  beat(cfg, 600)
+  r <- suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
+  expect_true(r$banner_on)
+  expect_lte(nchar(w$team$announcement), 255)
+  expect_match(w$team$announcement, "^Flex bridge NOT running")
+  expect_lte(nchar(elmflex:::banner_text(format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"))), 100)
+  beat(cfg, 1)
+  suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
+  expect_equal(w$team$announcement, long)
+})
+
+test_that("a refused banner write is logged, not fatal, and retried", {
+  w <- health_world()
+  w$team$announcement <- strrep("x", 300) # longer than eLabFTW allows: every write fails
+  httr2::local_mocked_responses(health_handler(w))
+  cfg <- test_cfg(flex_host = "simulator")
+  dir <- tempfile(); dir.create(dir)
+  beat(cfg, 600)
+  local_mocked_bindings(substr = function(x, start, stop) x, .package = "base")
+  expect_message(r <- elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE), "could not change the eLabFTW banner")
+  expect_false(r$banner_on)
+  expect_equal(r$overall, "down")
+  expect_true(file.exists(file.path(dir, "menubar.txt")))
 })

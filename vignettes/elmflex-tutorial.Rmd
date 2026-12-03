@@ -792,11 +792,14 @@ Each night `backup-elabftw.sh` writes a dated folder with:
   links to the previous night's copy, so they take no extra space;
 * `config/`, eLabFTW's `.env` (its `SECRET_KEY` is needed to restore) and
   `docker-compose.yml`;
-* `elmflex/`, the bridge's state, run log and `~/.Renviron`;
+* `elmflex/`, the bridge's state and run log (and `~/.Renviron` with the
+  bridge's API key, only with `BACKUP_RENVIRON=yes` in `backup.conf`);
 * `SHA256SUMS` and `counts.txt` (how many experiments, items, users and
   uploads), checked by every restore.
 
-Backups hold secret keys, so keep the drive or share private. If the Mac
+Backups hold the whole database and eLabFTW's secret key. The backup
+folder and everything in it is readable only by the robot Mac's user;
+keep the drive or share private too. If the Mac
 was asleep at backup time, the backup runs when it wakes. If the drive is
 not plugged in, the backup fails, macOS shows a notification and the
 menu-bar icon turns yellow.

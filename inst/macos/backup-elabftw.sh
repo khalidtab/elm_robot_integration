@@ -14,11 +14,13 @@
 #                    hard links to the previous backup, so they take no space)
 #     config/        eLabFTW's .env (with its SECRET_KEY, needed to restore)
 #                    and docker-compose.yml
-#     elmflex/       the bridge's state, run log and settings (not logs)
+#     elmflex/       the bridge's state and run log (and ~/.Renviron, with
+#                    the bridge's API key, only with BACKUP_RENVIRON=yes)
 #     SHA256SUMS     checksums, verified by every restore and restore test
 # Backups older than KEEP_DAYS are deleted, but the newest KEEP_MIN are
-# always kept. The backup holds secrets (database and API keys): keep the
-# drive or share private.
+# always kept. Backups hold secrets (the whole database, eLabFTW's
+# SECRET_KEY): the backup folder is made readable only by this user; keep
+# the drive or share private too.
 #
 # Settings: ~/Library/Application Support/elmflex/backup.conf (written by
 # install-backup.sh), overridable with environment variables:
@@ -29,6 +31,7 @@
 #                  7 = Sunday, 0 = never        (default 7)
 #   ELABFTW_DIR    eLabFTW's folder              (default ~/elabftw)
 set -uo pipefail
+umask 077  # everything written here is readable only by this user
 
 WORK_DIR="${ELMFLEX_DIR:-$HOME/Library/Application Support/elmflex}"
 CONF="$WORK_DIR/backup.conf"
@@ -41,6 +44,7 @@ BACKUP_DEST="${_env_dest:-${BACKUP_DEST:-$HOME/elmflex-backups}}"
 KEEP_DAYS="${_env_keep:-${KEEP_DAYS:-30}}"
 KEEP_MIN="${_env_min:-${KEEP_MIN:-7}}"
 TEST_WEEKDAY="${_env_wd:-${TEST_WEEKDAY:-7}}"
+BACKUP_RENVIRON="${ELMFLEX_BACKUP_RENVIRON:-${BACKUP_RENVIRON:-no}}"
 ELABFTW_DIR="${_env_dir:-${ELABFTW_DIR:-$HOME/elabftw}}"
 MYSQL_CONTAINER="${ELMFLEX_MYSQL_CONTAINER:-${MYSQL_CONTAINER:-elmflex-mysql}}"
 WEB_CONTAINER="${ELMFLEX_WEB_CONTAINER:-${WEB_CONTAINER:-elmflex-elabftw}}"
@@ -110,6 +114,7 @@ case "$BACKUP_DEST" in
     ;;
 esac
 mkdir -p "$BACKUP_DEST" 2>/dev/null || fail "Cannot create $BACKUP_DEST."
+chmod 700 "$BACKUP_DEST" 2>/dev/null || true  # backups hold secrets: only this user can open them
 [ -w "$BACKUP_DEST" ] || fail "Cannot write to $BACKUP_DEST (if it is an external drive or share, give /bin/bash Full Disk Access in System Settings > Privacy & Security)."
 command -v docker >/dev/null || fail "Docker is not installed."
 docker info >/dev/null 2>&1 || fail "Docker is not running, so the database cannot be read. Open Docker Desktop."
@@ -156,12 +161,14 @@ fi
 for f in .env docker-compose.yml; do
   [ -f "$ELABFTW_DIR/$f" ] && cp -p "$ELABFTW_DIR/$f" "$PART/config/$f"
 done
-[ -f "$PART/config/.env" ] || say "WARNING: $ELABFTW_DIR/.env not found; a restore on a new Mac will need it."
+[ -f "$PART/config/.env" ] || [ -f "$PART/config/docker-compose.yml" ] || say "WARNING: neither .env nor docker-compose.yml found in $ELABFTW_DIR; a restore on a new Mac will need eLabFTW's settings and SECRET_KEY."
 if [ -d "$WORK_DIR" ]; then
   (cd "$WORK_DIR" && find . -maxdepth 1 -type f \( -name '*.rds' -o -name '*.csv' -o -name '*.conf' -o -name '*.json' \) \
      -exec cp -p {} "$PART/elmflex/" \;)
 fi
-[ -f "$HOME/.Renviron" ] && cp -p "$HOME/.Renviron" "$PART/elmflex/Renviron"
+# The bridge's ~/.Renviron holds its API key: only with BACKUP_RENVIRON=yes.
+# (A new key can be made in eLabFTW instead.)
+if [ "$BACKUP_RENVIRON" = yes ] && [ -f "$HOME/.Renviron" ]; then cp -p "$HOME/.Renviron" "$PART/elmflex/Renviron"; fi
 
 say "Writing checksums"
 (cd "$PART" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 "${SHA[@]}" > SHA256SUMS) || fail "Checksums failed."
