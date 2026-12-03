@@ -37,9 +37,10 @@ write_heartbeat <- function(cfg, ok = TRUE, error = "") {
 #'
 #' With `banner = TRUE`, when the bridge goes down the team announcement in
 #' eLabFTW is set to a warning, shown on top of every page, and the Flex
-#' equipment Resource gets a "Bridge" field saying so. When the bridge is
-#' back, the announcement that was there before is put back. Both are
-#' written only when the state changes.
+#' equipment Resource gets a "Bridge" field saying so. The warning is
+#' added as the first line of the announcement, and only that line is
+#' removed when the bridge is back, so anything else there (such as the
+#' picker's address) stays. Both are written only when the state changes.
 #'
 #' @param cfg A [bridge_config()], or `NULL` to read it from the
 #'   environment (a missing setting is reported, not an error).
@@ -128,7 +129,7 @@ elmflex_health <- function(cfg = NULL, dir = ".", stale_after = 300, picker_url 
   bridge_down <- any(checks$name == "bridge" & checks$level == "down")
   res <- list(checked = format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"), overall = overall, checks = checks,
               bridge_down_since = if (bridge_down) prev$bridge_down_since %||% hb$time %||% format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"),
-              banner_on = isTRUE(prev$banner_on), saved_announcement = prev$saved_announcement)
+              banner_on = isTRUE(prev$banner_on))
 
   if (banner && have_cfg && elab_ok) res <- update_banner(cfg, res, bridge_down)
   if (notify && !identical(prev$overall, overall) && !is.null(prev$overall)) {
@@ -149,26 +150,35 @@ banner_text <- function(since) {
           format(parse_time(since), "%b %d %H:%M"))
 }
 
+banner_key <- "The Opentrons Flex bridge is not running"
+
+# The warning goes first, above whatever the announcement already says
+# (such as the picker's address), and only that line is taken out again.
 update_banner <- function(cfg, res, bridge_down) {
   if (bridge_down && !res$banner_on) {
     team <- elab_json(elab_req(cfg, "teams", "current"))
-    res$saved_announcement <- team$announcement %||% ""
-    elab_patch(cfg, "teams", team$id, fields = list(announcement = banner_text(res$bridge_down_since)))
+    old <- drop_banner(team$announcement %||% "")
+    new <- paste(c(banner_text(res$bridge_down_since), if (nzchar(old)) old), collapse = "\n")
+    elab_patch(cfg, "teams", "current", fields = list(announcement = new))
     equipment_bridge_field(cfg, sprintf("NOT RUNNING since %s", format(parse_time(res$bridge_down_since), "%Y-%m-%d %H:%M")))
     res$banner_on <- TRUE
     message(format(Sys.time()), " bridge down: banner shown in eLabFTW")
   } else if (!bridge_down && res$banner_on) {
     team <- elab_json(elab_req(cfg, "teams", "current"))
-    # Put back what was there, unless someone changed the banner meanwhile.
-    if (grepl("Flex bridge is not running", team$announcement %||% "", fixed = TRUE)) {
-      elab_patch(cfg, "teams", team$id, fields = list(announcement = res$saved_announcement %||% ""))
+    now <- team$announcement %||% ""
+    if (grepl(banner_key, now, fixed = TRUE)) {
+      elab_patch(cfg, "teams", "current", fields = list(announcement = drop_banner(now)))
     }
     equipment_bridge_field(cfg, sprintf("Running (back since %s)", format(Sys.time(), "%Y-%m-%d %H:%M")))
     res$banner_on <- FALSE
-    res$saved_announcement <- NULL
     message(format(Sys.time()), " bridge back: banner removed")
   }
   res
+}
+
+drop_banner <- function(text) {
+  lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
+  paste(lines[!grepl(banner_key, lines, fixed = TRUE)], collapse = "\n")
 }
 
 equipment_bridge_field <- function(cfg, text) {
@@ -196,10 +206,12 @@ menubar_text <- function(res, cfg) {
     paste0("Open eLabFTW | href=", elab))
 }
 
+# The picker is checked when its LaunchAgent is installed (or its address
+# is set in ELMFLEX_PICKER_URL).
 default_picker_url <- function() {
   url <- Sys.getenv("ELMFLEX_PICKER_URL", NA)
   if (!is.na(url)) return(url)
-  if (file.exists(path.expand("~/Library/LaunchAgents/org.elmflex.picker.plist"))) "http://127.0.0.1:3838" else ""
+  if (file.exists(path.expand("~/Library/LaunchAgents/org.elmflex.picker.plist"))) "http://localhost:3838" else ""
 }
 
 http_status <- function(url, headers = character()) {

@@ -15,8 +15,8 @@ health_handler <- function(w) {
     body <- req$body$data
     if (verb != "GET") w$writes <- w$writes + 1L
     if (identical(p, c("users", "me"))) return(json_resp(list(userid = 1L)))
-    if (identical(p, c("teams", "current"))) return(json_resp(w$team))
-    if (identical(p, c("teams", "1")) && verb == "PATCH") {
+    if (identical(p, c("teams", "current")) && verb == "GET") return(json_resp(w$team))
+    if (identical(p, c("teams", "current")) && verb == "PATCH") {
       w$team$announcement <- body$announcement
       return(json_resp(w$team))
     }
@@ -61,7 +61,7 @@ test_that("health shows a banner while the bridge is down and puts the old one b
   beat(cfg, 600)
   r <- h()
   expect_equal(r$overall, "down")
-  expect_match(w$team$announcement, "bridge is not running")
+  expect_match(w$team$announcement, "^The Opentrons Flex bridge is not running.*\nLab meeting Friday$")
   expect_match(extra_fields(w$item$metadata)$Bridge, "^NOT RUNNING since")
   expect_match(readLines(file.path(dir, "menubar.txt"), encoding = "UTF-8")[1], "NOT READY")
   n <- w$writes
@@ -75,17 +75,17 @@ test_that("health shows a banner while the bridge is down and puts the old one b
   expect_match(extra_fields(w$item$metadata)$Bridge, "^Running")
 })
 
-test_that("a banner someone edited meanwhile is left alone", {
+test_that("only the warning line is removed, whatever else changed meanwhile", {
   w <- health_world()
   httr2::local_mocked_responses(health_handler(w))
   cfg <- test_cfg(flex_host = "simulator")
   dir <- tempfile(); dir.create(dir)
   beat(cfg, 600)
   suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
-  w$team$announcement <- "Robot booked all day Tuesday"
+  w$team$announcement <- paste0(w$team$announcement, "\nRobot booked all day Tuesday")
   beat(cfg, 1)
   suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
-  expect_equal(w$team$announcement, "Robot booked all day Tuesday")
+  expect_equal(w$team$announcement, "Lab meeting Friday\nRobot booked all day Tuesday")
 })
 
 test_that("failed passes, eLabFTW down and old backups are reported", {
