@@ -6,8 +6,8 @@
 #                              to 10 min, since Docker and eLabFTW start slowly
 #
 # The "Flex Lab" shortcut (Desktop and Dock) runs it, and so does the
-# LaunchAgent org.elmflex.open at each login. A page that Safari or Chrome
-# already shows is not opened again. Turn the login opening off or on with
+# LaunchAgent org.elmflex.open at each login. A page the browser already
+# shows (Safari, Orion, Chrome, Edge, Brave, Arc, Vivaldi) is not opened again. Turn the login opening off or on with
 #   elmflex-service.sh open-at-login off|on
 #
 # Settings: ~/Library/Application Support/elmflex/flexlab.conf
@@ -61,18 +61,28 @@ done
 # Extra pages are opened as they are, without waiting.
 for u in $EXTRA_URLS; do URLS+=("$u"); done
 
-# Addresses the running browsers already show (Safari and Chrome can be
-# asked; others cannot, so their tabs may open twice). macOS asks once
-# whether this may control the browser; a "no" just means no checking.
+# Addresses the running browsers already show. Browsers that answer
+# AppleScript are asked (Safari, Orion, Chrome, Edge, Brave, Arc, Vivaldi,
+# Chromium); Firefox cannot be, so its tabs may open twice. macOS asks once
+# whether this may control each browser. Every question gives up after 10 s,
+# so an unanswered prompt (at login, say) never holds things up.
+BROWSERS=("Safari" "Safari Technology Preview" "Orion" "Orion RC" "Google Chrome" "Microsoft Edge"
+          "Brave Browser" "Arc" "Vivaldi" "Chromium")
+with_timeout() { # seconds, command...
+  local secs="$1"; shift
+  "$@" & local pid=$!
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) & local guard=$!
+  wait "$pid" 2>/dev/null; local st=$?
+  kill "$guard" 2>/dev/null; wait "$guard" 2>/dev/null
+  return $st
+}
 open_tabs() {
   local app
-  for app in Safari "Google Chrome"; do
+  for app in "${BROWSERS[@]}"; do
     pgrep -x "$app" >/dev/null 2>&1 || continue
-    if [ "$app" = Safari ]; then
-      osascript -e 'tell application "Safari" to get URL of every tab of every window' 2>/dev/null
-    else
-      osascript -e 'tell application "Google Chrome" to get URL of every tab of every window' 2>/dev/null
-    fi
+    with_timeout 10 osascript -e "with timeout of 8 seconds" \
+      -e "tell application \"$app\" to get URL of every tab of every window" -e "end timeout" 2>/dev/null
+    echo
   done | tr ',' '\n' | sed -e 's/^ *//'
 }
 TABS="$(open_tabs)"

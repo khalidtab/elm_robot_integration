@@ -18,8 +18,10 @@ flexlab_env <- function(up = c("https://localhost", "http://localhost:3838"), pi
                  sprintf("[ \"$n\" -le %d ] && exit 7", down_for),
                  "grep -qxF \"${url%/login.php}\" \"$R/up\" && exit 0; exit 7"))
   stub("open", sprintf("echo \"$1\" >> %s", shQuote(file.path(root, "opened"))))
-  stub("pgrep", "[ \"$2\" = Safari ]")
-  stub("osascript", sprintf("paste -sd, %s", shQuote(file.path(root, "tabs"))))
+  stub("pgrep", "[ \"$2\" = \"${RUNNING:-Safari}\" ]")
+  stub("osascript", c(sprintf("echo \"$*\" >> %s", shQuote(file.path(root, "asked"))),
+                      "[ -n \"${HANG:-}\" ] && exec sleep 60",
+                      sprintf("paste -sd, %s", shQuote(file.path(root, "tabs")))))
   list(root = root, bin = bin, home = home, wd = wd)
 }
 
@@ -86,4 +88,21 @@ test_that("elmflex-service.sh open-at-login switches the setting", {
   run_opener(env, c("open-at-login", "on"), script = "elmflex-service.sh")
   expect_true("OPEN_AT_LOGIN=yes" %in% readLines(conf))
   expect_false(run_opener(env, c("open-at-login", "maybe"), script = "elmflex-service.sh")$status == 0L)
+})
+
+test_that("Orion (and other scriptable browsers) are asked too", {
+  skip_if_no_bash()
+  env <- flexlab_env(tabs = c("https://localhost/login.php", "http://localhost:3838/"))
+  r <- run_opener(env, extra = "RUNNING=Orion")
+  expect_length(r$opened, 0)
+  expect_match(readLines(file.path(env$root, "asked")), 'tell application "Orion"', fixed = TRUE)
+})
+
+test_that("a browser that never answers does not hold up the opening", {
+  skip_if_no_bash()
+  env <- flexlab_env(tabs = "https://localhost/")
+  t0 <- Sys.time()
+  r <- run_opener(env, extra = "HANG=1")
+  expect_lt(as.numeric(difftime(Sys.time(), t0, units = "secs")), 30)
+  expect_equal(r$opened, c("https://localhost", "http://localhost:3838"))
 })

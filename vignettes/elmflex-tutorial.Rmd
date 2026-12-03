@@ -853,8 +853,9 @@ Settings: `ELMFLEX_STALE_AFTER` (seconds, default 300) and
 
 * opens eLabFTW and the sample picker in the browser right away;
 * opens them again after every login, as soon as they answer (Docker and
-  eLabFTW can take a few minutes after a restart). Pages that Safari or
-  Chrome already shows are not opened twice; the first time, macOS asks
+  eLabFTW can take a few minutes after a restart). Pages that the browser
+  already shows (Safari, Orion, Chrome, Edge, Brave, Arc, Vivaldi) are not
+  opened twice; the first time, macOS asks
   whether the script may look at the browser's tabs;
 * puts a **Flex Lab** icon on the Desktop and in the Dock that opens both
   pages any time.

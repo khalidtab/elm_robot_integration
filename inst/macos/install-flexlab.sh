@@ -6,7 +6,7 @@
 #
 # Installs:
 #   1. open-flex-lab.sh, which opens eLabFTW and the sample picker in the
-#      browser once they answer, skipping pages Safari or Chrome already show;
+#      browser once they answer, skipping pages the browser already shows;
 #   2. a LaunchAgent (org.elmflex.open) that runs it at each login. On by
 #      default; turn it off or on with: elmflex-service.sh open-at-login off|on
 #   3. a "Flex Lab" app (in ~/Applications, with a shortcut on the Desktop and
@@ -53,13 +53,9 @@ osacompile -o "$APP" -e "do shell script quoted form of \"$OPENER\" & \" >> \" &
 # The app's icon: the Safari compass if there is one, else the default.
 ICON="/Applications/Safari.app/Contents/Resources/AppIcon.icns"
 [ -f "$ICON" ] && cp "$ICON" "$APP/Contents/Resources/applet.icns" && touch "$APP"
-osascript >/dev/null 2>&1 <<OSA || echo "(Could not put a shortcut on the Desktop; drag $APP there yourself.)"
-tell application "Finder"
-  if exists alias file "Flex Lab" of desktop then delete alias file "Flex Lab" of desktop
-  make alias file to POSIX file "$APP" at desktop
-  set name of result to "Flex Lab"
-end tell
-OSA
+# A link on the Desktop (no Finder scripting, so no permission prompt).
+[ -f "$HOME/Desktop/Flex Lab" ] && [ ! -L "$HOME/Desktop/Flex Lab" ] && rm -f "$HOME/Desktop/Flex Lab"  # alias from 0.9.0
+ln -sfn "$APP" "$HOME/Desktop/Flex Lab.app" || echo "(Could not put a shortcut on the Desktop; drag $APP there yourself.)"
 if ! defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "Flex%20Lab.app"; then
   defaults write com.apple.dock persistent-apps -array-add \
     "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://${APP// /%20}/</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>"
