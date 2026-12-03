@@ -3,12 +3,13 @@
 # makes, with response shapes taken from the two APIs' docs.
 
 test_cfg <- function(..., protocols_dir = tempfile("no-protocols-"), flex_host = "flex.test",
-                     analysis_wait = 0, labware_dir = tempfile("no-labware-"), results_dir = "") {
+                     analysis_wait = 0, labware_dir = tempfile("no-labware-"), results_dir = "",
+                     capture_robot_runs = FALSE) {
   bridge_config(
     elab_url = "https://elab.test", elab_key = "key", flex_host = flex_host,
     state_file = tempfile(fileext = ".rds"), protocols_dir = protocols_dir,
     analysis_wait = analysis_wait, labware_dir = labware_dir, results_dir = results_dir,
-    run_log = tempfile("runs-", fileext = ".csv"), ...
+    run_log = tempfile("runs-", fileext = ".csv"), capture_robot_runs = capture_robot_runs, ...
   )
 }
 
@@ -33,6 +34,7 @@ fake_world <- function() {
                  items_links = list(list(entityid = 10), list(entityid = 11), list(entityid = 12)))
   )
   w$uploads <- list()
+  w$team <- list(id = 1L, name = "Lab", announcement = "")
   w$flex <- list(status = "idle", commands = list(), uploads = list(), run_body = NULL)
   w$next_exp <- 200
   w
@@ -99,7 +101,8 @@ fake_handler <- function(w) {
       if (parts[3] == "uploads") {
         f <- body$file
         w$uploads[[e]] <- c(w$uploads[[e]], list(list(
-          name = basename(f$path), comment = body$comment, text = readLines(f$path, warn = FALSE)
+          name = basename(f$path), comment = body$comment, text = readLines(f$path, warn = FALSE),
+          raw = readBin(f$path, "raw", file.size(f$path))
         )))
         return(json_resp(list(), 201L))
       }
@@ -121,6 +124,7 @@ fake_handler <- function(w) {
         return(json_resp(list(data = list(id = "file-1")), 201L))
       }
       if (identical(parts, "protocols")) return(json_resp(list(data = list(id = "proto-1")), 201L))
+      if (identical(parts, "runs") && verb == "GET") return(json_resp(list(data = list())))
       if (identical(parts, "runs")) {
         w$flex$run_body <- body
         return(json_resp(list(data = list(id = "run-1", status = "idle")), 201L))

@@ -1,6 +1,6 @@
 Package: elmflex
 Title: Bridge Between eLabFTW and the Opentrons Flex
-Version: 0.4.0
+Version: 0.5.0
 Authors@R: person("Khaled", role = c("aut", "cre"), email = "36083988+khalidtab@users.noreply.github.com")
 Description: Sends samples selected in eLabFTW to an Opentrons Flex as a CSV
     runtime parameter, then writes run progress and the final run log back to
@@ -27,10 +27,12 @@ Imports:
     utils
 Suggests:
     DT,
+    readxl,
     knitr,
     rmarkdown,
     shiny,
-    testthat (>= 3.0.0)
+    testthat (>= 3.0.0),
+    writexl
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 RoxygenNote: 7.3.1

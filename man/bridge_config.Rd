@@ -34,6 +34,10 @@ bridge_config(
   elab_tz = Sys.getenv("ELABFTW_TZ", Sys.timezone()),
   barcode_field = "Barcode",
   plate_barcode_field = "Plate barcode",
+  barcodes_field = "Sample barcodes",
+  sample_category = "Sample",
+  capture_robot_runs = TRUE,
+  picker_url = Sys.getenv("ELMFLEX_PICKER_URL", "http://localhost:3838"),
   verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
   status_fix = "Need to be redone",
   status_pause = "Pause Flex",
@@ -126,6 +130,22 @@ Env: `ELABFTW_TZ`, default this computer's zone.}
 \item{barcode_field}{Extra field holding a sample's barcode.}
 
 \item{plate_barcode_field}{Experiment extra field for a plate barcode.}
+
+\item{barcodes_field}{Experiment extra field where students scan or paste
+sample barcodes (separated by commas, spaces or new lines); the bridge
+links the matching samples before the run (see [sample_input()]).}
+
+\item{sample_category}{Item category for samples the bridge creates from
+a plate layout.}
+
+\item{capture_robot_runs}{Give runs started on the robot (touchscreen or
+Opentrons App) an eLabFTW experiment and follow them (see
+[bridge_capture()]).}
+
+\item{picker_url}{Address of the always-on sample picker (see
+[run_picker()]), linked from Flex templates and the team announcement
+by [elab_setup()]. `""` leaves the link out. Default from
+`ELMFLEX_PICKER_URL`, else `http://localhost:3838`.}
 
 \item{verify_ssl}{Set `FALSE` for a local eLabFTW with a self-signed
 certificate. Env: `ELABFTW_VERIFY_SSL`.}

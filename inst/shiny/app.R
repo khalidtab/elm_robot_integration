@@ -1,10 +1,14 @@
 # Sample picker for the Opentrons Flex.
-# Run with elmflex::run_picker(). The bridge (elmflex::bridge_run()) must be
-# running on the computer the Flex is plugged into.
+# Run with elmflex::run_picker(), or as the always-on service the macOS
+# installer sets up (http://localhost:3838). The bridge
+# (elmflex::bridge_run()) must be running on the computer the Flex is
+# plugged into. Experiments are made with the bridge's eLabFTW account, so
+# the student's name goes into the title and the body.
 library(shiny)
 library(elmflex)
 
-cfg <- bridge_config()
+# The picker only talks to eLabFTW, so it runs without a robot address.
+cfg <- bridge_config(flex_host = Sys.getenv("FLEX_HOST", "simulator"))
 
 load_items <- function() {
   items <- elab_items(cfg)
@@ -21,6 +25,7 @@ ui <- fluidPage(
   titlePanel("Send samples to the Opentrons Flex"),
   sidebarLayout(
     sidebarPanel(
+      textInput("who", "Your name"),
       textInput("title", "Experiment title", paste("Flex run", format(Sys.Date()))),
       selectInput("protocol", "Protocol", choices = NULL),
       actionButton("refresh", "Reload from eLabFTW"),
@@ -54,7 +59,8 @@ server <- function(input, output, session) {
 
   sample_rows <- reactive({
     it <- items()
-    it[!it$category %in% c(cfg$protocol_category, cfg$equipment_category), ]
+    it[!it$category %in% c(cfg$protocol_category, cfg$equipment_category, cfg$labware_category,
+                           cfg$consumables_category), ]
   })
 
   observeEvent(input$select_scanned, {
@@ -76,12 +82,23 @@ server <- function(input, output, session) {
 
   observeEvent(input$send, {
     s <- sample_rows()[input$samples_rows_selected, ]
+    who <- trimws(input$who %||% "")
+    if (!nzchar(who)) {
+      output$result <- renderUI(tags$p(class = "text-danger", "Type your name first."))
+      return()
+    }
     if (!nrow(s)) {
       output$result <- renderUI(tags$p(class = "text-danger", "Tick at least one sample."))
       return()
     }
     id <- tryCatch(
-      elab_prepare_experiment(cfg, input$title, as.integer(input$protocol), s$id),
+      {
+        id <- elab_prepare_experiment(cfg, sprintf("%s (%s)", input$title, who), as.integer(input$protocol), s$id,
+                                      ready = FALSE)
+        elab_append_body(cfg, id, sprintf("<p>Prepared by %s with the sample picker.</p>", htmltools::htmlEscape(who)))
+        elab_set_status(cfg, id, cfg$status_ready)
+        id
+      },
       error = function(e) {
         output$result <- renderUI(tags$p(class = "text-danger", conditionMessage(e)))
         NULL

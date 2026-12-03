@@ -94,6 +94,9 @@ test_that("practice: the simulated plate reader's values go back to each sample"
   expect_match(f[["Results from"]], "^Experiment 100 ")
   expect_match(s$w$items[["12"]]$body, "Experiment 100 (Plate 1), well A1: Absorbance 450 nm = ", fixed = TRUE)
   expect_match(tail(s$w$comments[["100"]], 1), "Plate reader results were added")
+  # The robot's output file is attached once, not again by the import.
+  names <- vapply(s$w$uploads[["100"]], `[[`, "", "name")
+  expect_equal(sum(grepl("plate_reader", names)), 1)
 })
 
 test_that("results arriving after the lock go into a linked results experiment", {

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  elmflex sample picker (Shiny, http://localhost:3838) as a macOS LaunchAgent. install-bridge.sh fills in the
+  @...@ values and copies this to ~/Library/LaunchAgents/.
+  It starts when the robot computer's user logs in (turn on automatic login
+  for that user so this happens after every restart), restarts the picker
+  30 s after it stops for any reason, and writes its output to
+  ~/Library/Logs/elmflex/picker.log. Settings come from ~/.Renviron.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.elmflex.picker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@RSCRIPT@</string>
+    <string>--no-save</string>
+    <string>--no-restore</string>
+    <string>@RUN_SCRIPT@</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@WORK_DIR@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>@LOG_DIR@/picker.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG_DIR@/picker.log</string>
+</dict>
+</plist>

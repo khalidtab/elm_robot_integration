@@ -4,7 +4,7 @@
 \alias{results_import}
 \title{Write plate reader results back to an experiment and its samples}
 \usage{
-results_import(cfg, exp_id, path, samples = NULL)
+results_import(cfg, exp_id, path, samples = NULL, attach = TRUE)
 }
 \arguments{
 \item{cfg}{A [bridge_config()].}
@@ -15,6 +15,9 @@ results_import(cfg, exp_id, path, samples = NULL)
 
 \item{samples}{Sample sheet (`elab_id`, `name`, `Well`); default: the one
 the bridge attached to the experiment.}
+
+\item{attach}{Attach the file to the experiment. The bridge passes
+`FALSE` for a robot output file it has already attached.}
 }
 \value{
 Data frame of results per sample, invisibly.

@@ -184,7 +184,8 @@ write_run_record <- function(cfg, exp_id, run_id, run, commands, st) {
         notes <- c(notes, sprintf("Attached robot output file %s.", basename(path)))
         if (length(st$samples) && grepl("\\.(csv|txt|tsv)$", path, ignore.case = TRUE)) {
           # A plate reader export: write the values back to the samples.
-          res <- tryCatch(results_import(cfg, exp_id, path, samples = as.data.frame(st$samples, stringsAsFactors = FALSE)),
+          res <- tryCatch(results_import(cfg, exp_id, path, samples = as.data.frame(st$samples, stringsAsFactors = FALSE),
+                                         attach = FALSE),
                           error = function(e) NULL)
           if (!is.null(res)) results <- res
         }

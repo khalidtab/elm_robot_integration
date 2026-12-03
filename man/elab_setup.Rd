@@ -40,7 +40,15 @@ Creates, when missing:
   practice consumables (tips and plates) that practice runs count down.
   "Practice sample FAIL" makes a practice run fail on purpose, and
   "Practice sample TOO MUCH" (500 uL, more than a well holds) is stopped
-  by the pre-run checks.
+  by the pre-run checks. The practice protocol gets an example plate
+  layout (`practice_plate_layout.csv`) to try the plate layout input
+  with; one of its rows is a sample that does not exist yet, so the
+  bridge creates it.
+* the "Sample barcodes" field and the sample picker link on Flex
+  experiment templates made by an older elmflex (see
+  [templates_upgrade()]);
+* a team announcement with the sample picker's address
+  (`cfg$picker_url`), added to any announcement already there.
 }
 \details{
 Needs an API key of a user who can change the team's statuses and

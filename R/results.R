@@ -83,7 +83,7 @@ sample_sheet_of <- function(cfg, exp_id) {
   dir.create(dir)
   path <- elab_download_experiment_file(cfg, exp_id, sprintf("^experiment_%s_samples\\.csv$", exp_id), dir)
   if (is.null(path)) stop("Experiment ", exp_id, " has no sample sheet attached.", call. = FALSE)
-  utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
+  utils::read.csv(text = readLines(path, warn = FALSE), check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
 }
 
 #' Write plate reader results back to an experiment and its samples
@@ -100,9 +100,11 @@ sample_sheet_of <- function(cfg, exp_id) {
 #' @param path Reader export, see [read_plate_file()].
 #' @param samples Sample sheet (`elab_id`, `name`, `Well`); default: the one
 #'   the bridge attached to the experiment.
+#' @param attach Attach the file to the experiment. The bridge passes
+#'   `FALSE` for a robot output file it has already attached.
 #' @return Data frame of results per sample, invisibly.
 #' @export
-results_import <- function(cfg, exp_id, path, samples = NULL) {
+results_import <- function(cfg, exp_id, path, samples = NULL, attach = TRUE) {
   data <- read_plate_file(path)
   if (!nrow(data)) stop("No values found in ", basename(path), call. = FALSE)
   samples <- samples %||% sample_sheet_of(cfg, exp_id)
@@ -156,7 +158,8 @@ results_import <- function(cfg, exp_id, path, samples = NULL) {
   } else {
     elab_append_body(cfg, exp_id, html)
   }
-  elab_upload(cfg, target, path, "Plate reader results")
+  # A robot output file is already attached to the run's experiment.
+  if (attach || !identical(target, exp_id)) elab_upload(cfg, target, path, "Plate reader results")
   if (!identical(target, exp_id)) finalize_experiment(cfg, target)
   message(sprintf("[%s] experiment %s: results for %d samples imported from %s%s", format(Sys.time()), exp_id, nrow(wide),
                   basename(path), if (!identical(target, exp_id)) sprintf(" (into linked experiment %s)", target) else ""))

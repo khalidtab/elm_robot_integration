@@ -29,7 +29,17 @@ eLabFTW experiment                 bridge (R, on the Flex's computer)          F
   history and error lines from the robot log.
 - **Inventory** (optional): sample container volumes are lowered by what
   the robot aspirated.
-- **Barcodes:** scan tubes in the picker to tick samples.
+- **Easier sample input:** attach a plate layout spreadsheet (CSV or
+  Excel: sample, well, volume) or paste it into the experiment; missing
+  samples are created and linked and the layout's wells and volumes are
+  used. Or scan barcodes into the experiment's *Sample barcodes* field.
+- **Barcodes and the picker:** scan tubes in the picker to tick samples.
+  On the robot Mac the picker runs all the time at
+  `http://localhost:3838`, linked from every Flex template.
+- **Runs started on the robot** (touchscreen or Opentrons App) get their
+  own eLabFTW experiment, tagged `robot-started`, and are followed like
+  any other run.
+- **How-to steps** at the top of every Flex template.
 - **Pre-run checks:** duplicate or impossible wells, bad volumes, and the
   robot's own analysis (pipette and tip ranges, well capacity, enough
   tips). A problem stops the run, is explained in the experiment and the
@@ -65,13 +75,19 @@ all be set up and rehearsed before the robot arrives.
    hidden) and robot address, saves them in `~/.Renviron`, prepares
    eLabFTW (`elab_setup()`), and installs a LaunchAgent that starts the
    bridge at login, restarts it if it stops, and logs to
-   `~/Library/Logs/elmflex/bridge.log`. Turn on automatic login for the
-   robot user so the bridge comes back after a restart.
+   `~/Library/Logs/elmflex/bridge.log`. A second LaunchAgent keeps the
+   sample picker running at `http://localhost:3838` (log:
+   `picker.log`). Turn on automatic login for the robot user so both
+   come back after a restart.
 3. **Practice mode**: leave the robot address as `simulator`. The bridge
    then drives a simulated Flex, so the whole eLabFTW flow can be
    rehearsed: start from the practice template, scan `PRACTICE-001`...,
    set *Ready for Flex*, watch the run being written back. Linking
-   *Practice sample FAIL* rehearses a failed run.
+   *Practice sample FAIL* rehearses a failed run. The practice protocol
+   Resource has `practice_plate_layout.csv` attached: attach it to a
+   practice experiment to rehearse the plate layout input (it creates
+   *Practice sample NEW*). `elmflex::practice_robot_run()` rehearses a
+   run started on the robot's touchscreen.
 4. **When the Flex arrives**: run
    `~/Library/Application\ Support/elmflex/elmflex-service.sh robot <address>`
    (the address is in the Opentrons App). `elmflex-service.sh practice`
@@ -132,8 +148,10 @@ elmflex::bridge_run()
 
 Then either:
 
-- **In eLabFTW:** create an experiment, link the protocol item and the sample
-  items, set status to *Ready for Flex*; or
+- **In eLabFTW:** create an experiment from the protocol's *Flex:*
+  template, add the samples (attach or paste a plate layout, scan
+  barcodes into *Sample barcodes*, or link them), save, switch to view
+  mode and set status to *Ready for Flex*; or
 - **In the picker:** `elmflex::run_picker()`, tick samples, choose the
   protocol, press *Send to robot*.
 
