@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Nightly eLabFTW backup as a macOS LaunchAgent. install-backup.sh fills in
+  the @...@ values and copies this to ~/Library/LaunchAgents/.
+  Runs backup-elabftw.sh every day at @HOUR@:@MINUTE@. If the Mac was asleep
+  then, launchd runs it when the Mac wakes. Settings: backup.conf next to
+  the script. Log: ~/Library/Logs/elmflex/backup.log.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.elmflex.backup</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@WORK_DIR@/backup-elabftw.sh</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@WORK_DIR@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>@HOUR@</integer>
+    <key>Minute</key>
+    <integer>@MINUTE@</integer>
+  </dict>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>@LOG_DIR@/backup.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG_DIR@/backup.log</string>
+</dict>
+</plist>

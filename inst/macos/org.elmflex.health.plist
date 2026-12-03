@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  elmflex health check as a macOS LaunchAgent. install-health.sh fills in
+  the @...@ values and copies this to ~/Library/LaunchAgents/.
+  Every minute it checks the bridge, picker, eLabFTW, robot, backup and
+  disk, writes health.json and menubar.txt next to the bridge's files and,
+  while the bridge is down, shows a banner in eLabFTW.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>org.elmflex.health</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>@RSCRIPT@</string>
+    <string>--no-save</string>
+    <string>--no-restore</string>
+    <string>@RUN_SCRIPT@</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>@WORK_DIR@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>@LOG_DIR@/health.log</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG_DIR@/health.log</string>
+</dict>
+</plist>

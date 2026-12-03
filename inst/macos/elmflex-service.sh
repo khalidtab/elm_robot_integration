@@ -39,6 +39,11 @@ case "${1:-status}" in
     fi
     echo "Robot: $(grep -E '^FLEX_HOST=' "$RENV" | tail -1 | cut -d= -f2-)"
     echo "--- last log lines ($LOG)"; tail -15 "$LOG" 2>/dev/null || echo "(no log yet)"
+    HEALTH="$HOME/Library/Application Support/elmflex/menubar.txt"
+    if [ -f "$HEALTH" ]; then
+      echo "--- health check (every minute; install-health.sh)"
+      grep -v -E '^(---|Open eLabFTW)' "$HEALTH" | sed 's/ | .*//' || true
+    fi
     if [ -f "$PPLIST" ]; then
       if curl -s -m 3 -o /dev/null "http://localhost:${ELMFLEX_PICKER_PORT:-3838}"; then
         echo "Sample picker: running at http://localhost:${ELMFLEX_PICKER_PORT:-3838}"

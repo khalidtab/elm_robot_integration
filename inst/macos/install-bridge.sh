@@ -147,6 +147,10 @@ The bridge is running in the background: $MODE.
   Picker:   http://localhost:3838 (log: $LOG_DIR/picker.log)
   Control:  "$WORK_DIR/elmflex-service.sh" status|log|restart|stop|start|practice|robot <address>|uninstall
 
+Next, on this Mac:
+  bash "$HERE/install-health.sh"   menu-bar icon and an eLabFTW banner if the bridge stops
+  bash "$HERE/install-backup.sh"   nightly backups of eLabFTW with a weekly restore test
+
 So it survives a restart: turn on automatic login for this user
 (System Settings > Users & Groups) and keep Docker Desktop set to start at sign-in.
 
