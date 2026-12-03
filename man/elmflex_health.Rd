@@ -51,7 +51,8 @@ when something else needs attention, otherwise "ok".
 
 With `banner = TRUE`, when the bridge goes down the team announcement in
 eLabFTW is set to a warning, shown on top of every page, and the Flex
-equipment Resource gets a "Bridge" field saying so. When the bridge is
-back, the announcement that was there before is put back. Both are
-written only when the state changes.
+equipment Resource gets a "Bridge" field saying so. The warning is
+added as the first line of the announcement, and only that line is
+removed when the bridge is back, so anything else there (such as the
+picker's address) stays. Both are written only when the state changes.
 }

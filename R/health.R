@@ -207,11 +207,12 @@ menubar_text <- function(res, cfg) {
 }
 
 # The picker is checked when its LaunchAgent is installed (or its address
-# is set in ELMFLEX_PICKER_URL).
+# is set in ELMFLEX_PICKER_URL). It listens on 127.0.0.1 (run_picker.R).
 default_picker_url <- function() {
   url <- Sys.getenv("ELMFLEX_PICKER_URL", NA)
   if (!is.na(url)) return(url)
-  if (file.exists(path.expand("~/Library/LaunchAgents/org.elmflex.picker.plist"))) "http://localhost:3838" else ""
+  if (!file.exists(path.expand("~/Library/LaunchAgents/org.elmflex.picker.plist"))) return("")
+  paste0("http://127.0.0.1:", Sys.getenv("ELMFLEX_PICKER_PORT", "3838"))
 }
 
 http_status <- function(url, headers = character()) {
