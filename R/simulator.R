@@ -213,6 +213,13 @@ sim_handle <- function(sim, req, now = sim$clock()) {
     if (n == 1) {
       return(sim_reply(list(data = unname(lapply(sim$protocols, function(p) p[c("id", "files")])))))
     }
+    if (n == 2 && !is.null(sim$protocols[[parts[2]]])) {
+      p <- sim$protocols[[parts[2]]]
+      src <- paste(p$source, collapse = "\n")
+      m <- regmatches(src, regexec("[\"']protocolName[\"']\\s*:\\s*[\"']([^\"']*)[\"']", src))[[1]]
+      return(sim_reply(list(data = list(id = p$id, files = p$files, protocolType = "python",
+                                        metadata = list(protocolName = if (length(m)) m[2] else NULL)))))
+    }
     # The simulator does not run Python: a protocol sent with a sample
     # sheet gets an analysis built from its load_labware calls and the
     # sheet, like the steps of a simulated run.
@@ -226,6 +233,10 @@ sim_handle <- function(sim, req, now = sim$clock()) {
 
   if (parts[1] == "runs") {
     if (n == 1 && verb == "POST") return(sim_create_run(sim, body$data, now))
+    if (n == 1) {
+      sim_touchscreen_pending(sim, now)
+      return(sim_reply(list(data = unname(lapply(sim$runs, function(r) sim_run_record(sim, r, now))))))
+    }
     run <- sim$runs[[parts[2]]]
     if (is.null(run)) return(sim_not_found(paste("run", parts[2])))
     if (n == 2) return(sim_reply(list(data = sim_run_record(sim, run, now))))
@@ -481,4 +492,64 @@ sim_run_record <- function(sim, run, now) {
     labwareOffsets = list(),
     runTimeParameters = run$params
   )
+}
+
+# ---- runs started on the (simulated) touchscreen ---------------------------
+
+touchscreen_request_file <- function(sim_state_file) {
+  if (is.null(sim_state_file)) return(NULL)
+  sub("(_simulated_flex)?\\.rds$", "_touchscreen_request.rds", sim_state_file)
+}
+
+# Start a run as if someone chose the example protocol on the touchscreen
+# and pressed Play, with the given sample sheet.
+sim_touchscreen_run <- function(sim, samples, now = sim$clock()) {
+  src <- readLines(system.file("protocols", "sample_transfer.py", package = "elmflex"), warn = FALSE)
+  fid <- sim_id(sim, "file")
+  tmp <- tempfile(fileext = ".csv")
+  utils::write.csv(samples, tmp, row.names = FALSE, na = "")
+  sim$files[[fid]] <- list(name = "samples_from_touchscreen.csv", text = readLines(tmp, warn = FALSE))
+  unlink(tmp)
+  pid <- sim_id(sim, "protocol")
+  sim$protocols[[pid]] <- list(id = pid, files = list(list(name = "sample_transfer.py", role = "main")),
+                               source = src, labware_defs = list(), csv_id = fid)
+  resp <- sim_create_run(sim, list(protocolId = pid, runTimeParameterFiles = list(samples = fid)), now)
+  rid <- httr2::resp_body_json(resp)$data$id
+  sim$runs[[rid]]$play_at <- now
+  sim_save(sim)
+  rid
+}
+
+sim_touchscreen_pending <- function(sim, now) {
+  f <- touchscreen_request_file(sim$state_file)
+  if (is.null(f) || !file.exists(f)) return(invisible())
+  samples <- tryCatch(readRDS(f), error = function(e) NULL)
+  unlink(f)
+  if (is.data.frame(samples)) sim_touchscreen_run(sim, samples, now)
+  invisible()
+}
+
+#' Practice a run started on the robot
+#'
+#' In practice mode, pretends that someone started the example protocol on
+#' the robot's touchscreen (not from eLabFTW), with the first practice
+#' samples. Within a few bridge passes the bridge notices the run, makes an
+#' eLabFTW experiment for it ("Robot run: ..."), and follows it like any
+#' other run (see [bridge_capture()]). Call it from any R session on the
+#' computer where the practice bridge runs.
+#' @param cfg The practice bridge's settings ([practice_config()]).
+#' @param n How many practice samples (by barcode PRACTICE-001, ...).
+#' @return The sample sheet used, invisibly.
+#' @export
+practice_robot_run <- function(cfg = practice_config(), n = 3) {
+  codes <- sprintf("PRACTICE-%03d", seq_len(n))
+  ids <- elab_find_by_barcode(cfg, codes)
+  if (anyNA(ids)) stop("Practice samples missing (", paste(names(ids)[is.na(ids)], collapse = ", "),
+                       "); run elab_setup() first.", call. = FALSE)
+  samples <- data.frame(elab_id = unname(ids), name = sprintf("Practice sample %d", seq_len(n)),
+                        Well = plate_wells(n), "Volume (uL)" = "20", check.names = FALSE, stringsAsFactors = FALSE)
+  f <- touchscreen_request_file(simulator_state_file(cfg))
+  saveRDS(samples, f)
+  message("Practice run requested on the simulated touchscreen; the practice bridge picks it up on its next passes.")
+  invisible(samples)
 }

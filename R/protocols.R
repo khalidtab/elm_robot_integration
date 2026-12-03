@@ -434,6 +434,92 @@ protocol_sync <- function(cfg, dir = cfg$protocols_dir, equipment_id = NULL) {
   done
 }
 
+# The first step of templates made before elmflex 0.5.0; such templates
+# get the how-to below in place of their old list.
+old_samples_step <- "<ol><li>Link the sample Resources (they go into the sample sheet; a <code>Well</code> field places them).</li>"
+howto_heading <- "How to run this on the Flex"
+
+# Short how-to steps every Flex template opens with.
+template_howto_html <- function(cfg) {
+  b <- function(x) paste0("<strong>", html_escape(x), "</strong>")
+  picker <- if (nzchar(cfg$picker_url %||% "")) {
+    sprintf(paste0("; pick them in the <a href=\"%s\" target=\"_blank\">sample picker</a> ",
+                   "(%s, on the robot computer)"), html_escape(cfg$picker_url), html_escape(cfg$picker_url))
+  } else ""
+  paste0(
+    "<h3>", howto_heading, "</h3><ol>",
+    "<li>Add your samples, whichever way is easiest: attach a plate layout spreadsheet (CSV or Excel with columns ",
+    "<code>Sample</code>, <code>Well</code>, <code>Volume (uL)</code>; samples that don't exist yet are created) ",
+    "or paste that table into this page; scan their barcodes into the ", b(cfg$barcodes_field), " field", picker,
+    "; or link the sample Resources (a <code>Well</code> field places them).</li>",
+    "<li>Check the parameters below.</li>",
+    "<li>Save, then leave edit mode (switch to view mode). The bridge cannot write to an experiment that is open for editing.</li>",
+    "<li>Set the status to ", b(cfg$status_ready), ".</li>",
+    "<li>Reload the page after a few seconds. The bridge checks your samples first: if something is wrong the status becomes ",
+    b(cfg$status_fix), " and the reason is at the bottom of the page. Otherwise a deck setup sheet is attached: load the deck ",
+    "exactly as it shows.</li>",
+    "<li>Press Play on the robot.</li>",
+    "<li>Reload to follow the run: steps are ticked off as it goes, and you get a comment when the robot needs you or is done. ",
+    "To pause, resume or stop, set the status to ", b(cfg$status_pause), ", ", b(cfg$status_resume), " or ", b(cfg$status_stop),
+    ".</li></ol>"
+  )
+}
+
+# Bring a template made by an older elmflex up to date: the "Sample
+# barcodes" field and the how-to steps (which carry the picker link).
+template_upgrade <- function(cfg, tpl) {
+  if (is.null(extra_fields(tpl$metadata)[[cfg$barcodes_field]])) {
+    tpl$metadata <- set_extra_fields(tpl$metadata, stats::setNames(list(barcodes_field_def()), cfg$barcodes_field))
+  }
+  body <- tpl$body %||% ""
+  if (!grepl(howto_heading, body, fixed = TRUE)) {
+    howto <- template_howto_html(cfg)
+    start <- regexpr(old_samples_step, body, fixed = TRUE)
+    if (start > 0) {
+      end <- regexpr("</ol>", substring(body, start), fixed = TRUE)
+      stop_at <- if (end > 0) start + end + nchar("</ol>") - 1L else start + nchar(old_samples_step) - 1L
+      body <- paste0(substr(body, 1, start - 1), howto, substring(body, stop_at + 1))
+    } else {
+      h2 <- regexpr("</h2>", body, fixed = TRUE)
+      body <- if (h2 > 0) paste0(substr(body, 1, h2 + 4), howto, substring(body, h2 + 5)) else paste0(howto, body)
+    }
+  } else if (nzchar(cfg$picker_url %||% "") && !grepl(cfg$picker_url, body, fixed = TRUE)) {
+    body <- paste0(body, "<p>Sample picker: ", html_escape(cfg$picker_url), "</p>")
+  }
+  tpl$body <- body
+  tpl
+}
+
+#' Bring existing Flex templates up to date
+#'
+#' For templates made by an older elmflex: adds the `cfg$barcodes_field`
+#' field and the how-to steps (with the sample picker link).
+#' [elab_setup()] calls this.
+#' @param cfg A [bridge_config()].
+#' @return Ids of the templates changed, invisibly.
+#' @export
+templates_upgrade <- function(cfg) {
+  tpl <- tryCatch(elab_templates(cfg), error = function(e) list())
+  changed <- integer()
+  for (t in Filter(function(t) startsWith(t$title %||% "", "Flex: "), tpl)) {
+    full <- elab_template(cfg, t$id)
+    new <- template_upgrade(cfg, full)
+    patch <- list()
+    if (!identical(new$metadata, full$metadata)) patch$metadata <- new$metadata
+    if (!identical(new$body, full$body)) patch$body <- new$body
+    if (length(patch)) {
+      elab_patch(cfg, "experiments_templates", t$id, fields = patch)
+      changed <- c(changed, as.integer(t$id))
+    }
+  }
+  invisible(changed)
+}
+
+barcodes_field_def <- function() {
+  list(type = "text", value = "",
+       description = "Scan or paste sample barcodes, separated by commas or spaces; the bridge links those samples")
+}
+
 #' Keep an experiment template in step with a protocol Resource
 #'
 #' The template is called "Flex: <protocol name>", is linked to the protocol
@@ -454,20 +540,21 @@ protocol_template_sync <- function(cfg, item_id, info, equipment_id = NULL) {
   mine <- if (is.na(tid)) list() else list(elab_template(cfg, tid))
   body <- paste0(
     "<h2>", html_escape(info$name), " on the Opentrons Flex</h2>",
-    "<ol><li>Link the sample Resources (they go into the sample sheet; a <code>Well</code> field places them).</li>",
-    "<li>Check the parameters below.</li>",
-    "<li>Set the status to <strong>", html_escape(cfg$status_ready), "</strong>. ",
-    "The bridge sends the run; press Play on the robot.</li></ol>"
+    template_howto_html(cfg)
   )
   fields <- list()
   fields[[link_field]] <- list(type = "number", value = as.character(item_id), readonly = TRUE)
   fields[[cfg$plate_barcode_field]] <- list(type = "text", value = "",
                                             description = "Scan the destination plate barcode (optional)")
+  fields[[cfg$barcodes_field]] <- barcodes_field_def()
   if (length(mine)) {
     tid <- as.integer(mine[[1]]$id)
-    md <- set_extra_fields(mine[[1]]$metadata, fields[link_field])
+    old <- template_upgrade(cfg, mine[[1]])
+    md <- set_extra_fields(old$metadata, fields[link_field])
     md <- set_extra_fields(md, params_to_fields(info$params), group = "Flex parameters", drop = is_param_field)
-    elab_patch(cfg, "experiments_templates", tid, fields = list(title = title, metadata = md))
+    patch <- list(title = title, metadata = md)
+    if (!identical(old$body, mine[[1]]$body)) patch$body <- old$body
+    elab_patch(cfg, "experiments_templates", tid, fields = patch)
   } else {
     md <- set_extra_fields(NULL, fields)
     md <- set_extra_fields(md, params_to_fields(info$params), group = "Flex parameters")

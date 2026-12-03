@@ -83,7 +83,7 @@ sample_sheet_of <- function(cfg, exp_id) {
   dir.create(dir)
   path <- elab_download_experiment_file(cfg, exp_id, sprintf("^experiment_%s_samples\\.csv$", exp_id), dir)
   if (is.null(path)) stop("Experiment ", exp_id, " has no sample sheet attached.", call. = FALSE)
-  utils::read.csv(path, check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
+  utils::read.csv(text = readLines(path, warn = FALSE), check.names = FALSE, stringsAsFactors = FALSE, colClasses = "character")
 }
 
 #' Write plate reader results back to an experiment and its samples

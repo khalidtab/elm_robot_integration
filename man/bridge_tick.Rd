@@ -15,7 +15,8 @@ Updated state, invisibly (also saved to `cfg$state_file`).
 \description{
 Imports new or changed protocols and labware and refreshes the Flex
 equipment item when due, picks up plate reader files, sends every
-experiment in `cfg$status_ready` to the robot, acts on pause, resume and
+experiment in `cfg$status_ready` to the robot, gives runs started on the
+robot an experiment (see [bridge_capture()]), acts on pause, resume and
 stop requests, then updates every experiment in `cfg$status_running`. Errors on one experiment are
 written to that experiment and do not stop the others.
 }

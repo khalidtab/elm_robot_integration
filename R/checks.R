@@ -234,6 +234,15 @@ prerun_checks <- function(samples, analysis, sample_labware = "Samples") {
   out
 }
 
+# Put rows from earlier checks (sample input) in front of a checks table.
+with_checks <- function(before, checks) {
+  if (is.null(before) || !nrow(before)) return(checks)
+  out <- rbind(before, checks)
+  rownames(out) <- NULL
+  attr(out, "ok") <- !any(out$Result == "problem")
+  out
+}
+
 checks_html <- function(checks, title = "Pre-run checks") {
   shown <- checks
   shown$Result <- c(ok = "OK", warning = "Warning", problem = "PROBLEM")[shown$Result]
@@ -242,9 +251,10 @@ checks_html <- function(checks, title = "Pre-run checks") {
 
 # Stop an experiment that failed its checks: write what is wrong, tell the
 # owner, and hand the experiment back.
-reject_experiment <- function(cfg, exp_id, checks) {
+reject_experiment <- function(cfg, exp_id, checks, note = "") {
   bad <- checks[checks$Result == "problem", ]
   elab_append_body(cfg, exp_id, paste0(
+    note,
     checks_html(checks, "Pre-run checks: not sent to the Flex"),
     log_line(sprintf("Not sent to the Flex: %d problem%s to fix (above). Fix them, then set the status to %s again.",
                      nrow(bad), if (nrow(bad) == 1) "" else "s", cfg$status_ready))

@@ -11,7 +11,10 @@
 #   3. prepares eLabFTW: statuses, categories, the Opentrons Flex equipment
 #      item, a practice protocol and practice samples (elmflex::elab_setup);
 #   4. installs a LaunchAgent that starts the bridge at login, restarts it
-#      if it stops, and logs to ~/Library/Logs/elmflex/bridge.log.
+#      if it stops, and logs to ~/Library/Logs/elmflex/bridge.log;
+#   5. installs a second LaunchAgent for the sample picker, a web page at
+#      http://localhost:3838 (this computer only) that the eLabFTW Flex
+#      templates link to; it logs to ~/Library/Logs/elmflex/picker.log.
 # Safe to run again; press Enter to keep a value already set.
 # Until the Flex is here, leave the robot address as "simulator": the
 # bridge then runs in practice mode with a simulated robot.
@@ -39,7 +42,7 @@ echo "Using $RSCRIPT ($("$RSCRIPT" -e 'cat(R.version.string)'))"
 say "Installing R packages"
 "$RSCRIPT" -e '
   repos <- "https://cloud.r-project.org"
-  need <- c("curl", "httr2", "jsonlite", "shiny", "DT", "remotes")
+  need <- c("curl", "httr2", "jsonlite", "shiny", "DT", "readxl", "remotes")
   miss <- setdiff(need, rownames(installed.packages()))
   if (length(miss)) install.packages(miss, repos = repos)
   if (packageVersion("httr2") < "1.0.0") install.packages("httr2", repos = repos)
@@ -116,6 +119,21 @@ plutil -lint "$PLIST" >/dev/null || die "The service file $PLIST is not valid."
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 launchctl enable "gui/$(id -u)/$LABEL"
+
+say "Installing the sample picker service (org.elmflex.picker, http://localhost:3838)"
+PLABEL="org.elmflex.picker"
+PPLIST="$HOME/Library/LaunchAgents/$PLABEL.plist"
+PICKER_SCRIPT="$("$RSCRIPT" -e 'cat(system.file("scripts", "run_picker.R", package = "elmflex"))')"
+[ -f "$PICKER_SCRIPT" ] || die "run_picker.R not found in the installed elmflex."
+sed -e "s|@RSCRIPT@|$(esc "$RSCRIPT")|" \
+    -e "s|@RUN_SCRIPT@|$(esc "$PICKER_SCRIPT")|" \
+    -e "s|@WORK_DIR@|$(esc "$WORK_DIR")|" \
+    -e "s|@LOG_DIR@|$(esc "$LOG_DIR")|g" \
+    "$HERE/org.elmflex.picker.plist" > "$PPLIST"
+plutil -lint "$PPLIST" >/dev/null || die "The service file $PPLIST is not valid."
+launchctl bootout "gui/$(id -u)/$PLABEL" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$PPLIST"
+launchctl enable "gui/$(id -u)/$PLABEL"
 cp "$HERE/elmflex-service.sh" "$WORK_DIR/elmflex-service.sh"
 chmod +x "$WORK_DIR/elmflex-service.sh"
 
@@ -126,6 +144,7 @@ cat <<MSG
 
 The bridge is running in the background: $MODE.
   Log:      $LOG_DIR/bridge.log
+  Picker:   http://localhost:3838 (log: $LOG_DIR/picker.log)
   Control:  "$WORK_DIR/elmflex-service.sh" status|log|restart|stop|start|practice|robot <address>|uninstall
 
 So it survives a restart: turn on automatic login for this user

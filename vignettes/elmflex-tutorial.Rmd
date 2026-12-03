@@ -260,8 +260,13 @@ called *Flex: Serum transfer*. The template comes with the following:
 
 * a link to the protocol Resource and to the Flex equipment Resource,
 * the protocol's parameter fields,
-* a *Plate barcode* field,
-* short instructions.
+* a *Plate barcode* field and a *Sample barcodes* field,
+* short how-to steps at the top: add samples, save and switch to view
+  mode, set *Ready for Flex*, check the deck, press Play, reload to
+  follow. They include a link to the sample picker.
+
+`elab_setup()` brings templates made by an older elmflex up to date
+(`templates_upgrade()`).
 
 When the protocol gains or loses a parameter, the template follows.
 
@@ -273,22 +278,48 @@ to press **Play**.
 ### A. From eLabFTW (status trigger)
 
 1. Create an experiment from the template *Flex: Serum transfer*.
-2. Link the sample Resources. Leave the protocol link that the template
-   added.
+2. Add the samples, whichever way is easiest (leave the protocol link
+   that the template added):
+   * **Plate layout:** attach a spreadsheet (CSV, TSV or Excel) with one
+     row per sample and the columns `Sample`, `Well` and, optionally,
+     `Volume (uL)` (or `Volume (mL)`), `Barcode` and any others you want
+     in the sample sheet. Or paste the same table into the experiment
+     body. Samples that don't exist yet are created in the *Sample*
+     category and linked; the layout's wells and volumes win over the
+     Resources' own.
+   * **Barcodes:** scan or paste codes into the *Sample barcodes* field,
+     separated by commas, spaces or new lines. Each code matches a sample
+     by its custom id, title or `Barcode` field.
+   * **By hand:** link the sample Resources.
 3. Change the parameters if needed, for example *Sample volume* = 30.
    Optionally scan the plate barcode into *Plate barcode*.
-4. Set the status to **Ready for Flex**.
+4. Save and switch to view mode. eLabFTW locks an experiment while it is
+   open for editing, and the bridge waits until it is closed.
+5. Set the status to **Ready for Flex**.
 
-Within 15 seconds the run is on the robot. Check the deck and press Play
+Within 15 seconds the bridge links the layout's or scanned samples, runs
+the pre-run checks and sends the run to the robot. A barcode no sample
+has, or a layout it can't read, stops it with status *Need to be
+redone* and the reason in the experiment. Check the deck and press Play
 on the touchscreen.
 
+```{r}
+read_plate_layout("plate7.xlsx")   # see how a layout will be read
+```
+
 ### B. From the picker, with a barcode scanner
+
+On the robot Mac the setup kit runs the picker all the time at
+<http://localhost:3838> (the Flex templates and the team announcement
+link to it). Elsewhere, start it with:
 
 ```{r}
 elmflex::run_picker()
 ```
 
-1. Pick the protocol and type a title.
+1. Type your name, pick the protocol and type a title. The picker uses
+   the bridge's eLabFTW account, so your name goes into the title and
+   the body.
 2. Click in *Scan barcodes* and scan the tubes. Any keyboard-style USB
    scanner works with 1D or QR codes. A code matches a sample by its
    eLabFTW custom id, its `Barcode` field or its title. Click
@@ -305,6 +336,23 @@ From a script, the same thing is one call:
 ids <- elab_find_by_barcode(cfg, c("TUBE-0001", "TUBE-0002"))
 elab_prepare_experiment(cfg, "Serum plate 7", protocol_item = 412, sample_items = ids)
 ```
+
+### C. On the robot itself
+
+A run started on the touchscreen or from the Opentrons App is recorded
+too. The bridge sees it on the robot's run list once it has started and
+makes an experiment called *Robot run: <protocol> (<date>)*, tagged
+`robot-started`, made from the protocol's template and linked to its
+Resource. When the run's sample sheet has an `elab_id` column, the
+samples are linked too. From then on it gets the same live steps, run
+record, booking, lock and timestamp as any other run. Whoever ran it adds
+their name to the experiment. Runs already on the robot when the bridge
+first starts are left alone. Turn this off with
+`bridge_config(capture_robot_runs = FALSE)`.
+
+In practice mode, `practice_robot_run()` (from any R session on the same
+computer) pretends someone started the example protocol on the
+touchscreen with the first practice samples.
 
 ## 6. What the experiment records
 
@@ -625,6 +673,9 @@ Every setting is an argument of `bridge_config()`.
 | `track_consumables`, `consumables_category` | `TRUE`, Consumables | Consumables |
 | `results_dir` | `ELMFLEX_RESULTS_DIR` | Folder watched for plate reader files |
 | `run_log` | next to `state_file` | Run log for the dashboard |
+| `barcodes_field`, `sample_category` | Sample barcodes, Sample | Barcode list field; category for samples made from a plate layout |
+| `picker_url` | `ELMFLEX_PICKER_URL`, else http://localhost:3838 | Sample picker link in templates and the team announcement |
+| `capture_robot_runs` | `TRUE` | Experiments for runs started on the robot |
 
 For example, to run only the original bridge without the extra features:
 
@@ -647,7 +698,14 @@ carries on.
   robot-server source, not a robot); the shape of the robot's protocol
   analysis used by the pre-run checks; the data file download path; and
   how output files are reported by commands such as the plate reader's.
-* **eLabFTW:** linking one experiment to another (results experiments).
+* **eLabFTW:** setting the team announcement through the API (field
+  `announcement` on `teams/current`; when it isn't there, `elab_setup()`
+  says so and you add the line in the Admin panel), and whether links in
+  template bodies keep their address (the picker address is also written
+  out as text).
+* **Flex:** the robot's run list (`GET /runs`) and protocol record
+  (`GET /protocols/{id}`, its `metadata.protocolName`) used for runs
+  started on the robot.
   Comments, lock, timestamp, the plate barcode search on experiments and
   the new statuses were checked against eLabFTW 6.1.1 in practice mode.
 * **Opentrons App:** the custom labware folder location.
