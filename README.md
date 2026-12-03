@@ -40,6 +40,15 @@ eLabFTW experiment                 bridge (R, on the Flex's computer)          F
   own eLabFTW experiment, tagged `robot-started`, and are followed like
   any other run.
 - **How-to steps** at the top of every Flex template.
+- **Run time and progress:** the expected run time before Play, and a
+  live *Progress* field ("45% done, about 8 min left") during the run.
+- **Reagent prep sheet:** protocols list their reagents in
+  `# REAGENT:` lines; each run gets the volumes to prepare for its
+  samples (with 10% extra) and a printable checklist.
+- **Class report:** `class_report()` writes a printable per-class or
+  per-week report (per student, per protocol, consumables, every run);
+  the bridge writes last week's every Monday, and the dashboard has a
+  button for it.
 - **Pre-run checks:** duplicate or impossible wells, bad volumes, and the
   robot's own analysis (pipette and tip ranges, well capacity, enough
   tips). A problem stops the run, is explained in the experiment and the

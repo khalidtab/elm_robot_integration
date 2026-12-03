@@ -41,10 +41,11 @@ finalize_experiment <- function(cfg, exp_id) {
 }
 
 run_log_columns <- c("finished", "experiment", "title", "owner", "protocol", "run_id", "outcome", "started", "ended",
-                     "minutes", "steps", "tips", "aspirated_ul", "samples", "errors", "controls", "practice")
+                     "minutes", "steps", "tips", "aspirated_ul", "samples", "errors", "controls", "practice",
+                     "consumables", "expected_minutes")
 
 # One row for the run log and the experiment's "Flex run" fields.
-run_record_row <- function(cfg, exp, st, run, s) {
+run_record_row <- function(cfg, exp, st, run, s, consumables = "") {
   errs <- vapply(run$errors %||% list(), function(e) e$detail %||% e$errorType %||% "", "")
   fmt <- function(t) if (is.na(t)) "" else format(t, "%Y-%m-%d %H:%M:%S", tz = cfg$elab_tz %||% "")
   data.frame(
@@ -55,7 +56,9 @@ run_record_row <- function(cfg, exp, st, run, s) {
     steps = s$steps, tips = s$tips, aspirated_ul = s$aspirated,
     samples = NROW(st$samples), errors = paste(errs, collapse = "; "),
     controls = paste(st$controls %||% character(), collapse = ", "),
-    practice = is_simulated(cfg), stringsAsFactors = FALSE
+    practice = is_simulated(cfg), consumables = consumables %||% "",
+    expected_minutes = if (is.null(st$expected_seconds)) NA else round(st$expected_seconds / 60, 1),
+    stringsAsFactors = FALSE
   )
 }
 
@@ -72,12 +75,25 @@ record_run <- function(cfg, exp_id, row) {
            error = function(e) message("Run fields not written: ", conditionMessage(e)))
   if (nzchar(cfg$run_log %||% "")) {
     tryCatch({
+      migrate_run_log(cfg$run_log)
       new <- !file.exists(cfg$run_log)
       utils::write.table(row[run_log_columns], cfg$run_log, sep = ",", row.names = FALSE, col.names = new,
                          append = !new, qmethod = "double")
     }, error = function(e) message("Run log not written: ", conditionMessage(e)))
   }
   invisible(row)
+}
+
+# A run log written by an older elmflex lacks the newer columns: add them,
+# so new rows line up.
+migrate_run_log <- function(path) {
+  if (!file.exists(path)) return(invisible())
+  head <- names(utils::read.csv(path, nrows = 1, check.names = FALSE))
+  if (identical(head, run_log_columns)) return(invisible())
+  old <- utils::read.csv(path, stringsAsFactors = FALSE, colClasses = "character", check.names = FALSE)
+  for (n in setdiff(run_log_columns, names(old))) old[[n]] <- rep("", nrow(old))
+  utils::write.csv(old[run_log_columns], path, row.names = FALSE, na = "")
+  invisible()
 }
 
 #' Finished runs, for the dashboard
@@ -114,7 +130,8 @@ runs_from_elab <- function(cfg, limit = 1000) {
       owner = full$fullname %||% "", protocol = if (length(prot)) prot[[1]]$title %||% "" else "",
       run_id = f[["Flex run id"]] %||% "", outcome = f[["Outcome"]] %||% "", started = f[["Started"]] %||% "",
       ended = "", minutes = f[["Run time (min)"]] %||% "", steps = f[["Steps"]] %||% "", tips = f[["Tips used"]] %||% "",
-      aspirated_ul = "", samples = "", errors = "", controls = "", practice = "",
+      aspirated_ul = "", samples = "", errors = "", controls = "", practice = "", consumables = "",
+      expected_minutes = f[["Expected run time (min)"]] %||% "",
       stringsAsFactors = FALSE
     )
   })
@@ -124,7 +141,9 @@ runs_from_elab <- function(cfg, limit = 1000) {
 }
 
 tidy_runs <- function(d) {
-  for (n in c("minutes", "steps", "tips", "aspirated_ul", "samples")) d[[n]] <- suppressWarnings(as.numeric(d[[n]]))
+  for (n in setdiff(run_log_columns, names(d))) d[[n]] <- rep("", nrow(d))
+  for (n in c("minutes", "steps", "tips", "aspirated_ul", "samples", "expected_minutes")) d[[n]] <- suppressWarnings(as.numeric(d[[n]]))
+  d$consumables[is.na(d$consumables)] <- ""
   d$experiment <- suppressWarnings(as.integer(d$experiment))
   d$started <- as.POSIXct(d$started, format = "%Y-%m-%d %H:%M:%S")
   d$practice <- d$practice %in% c("TRUE", "true", TRUE)

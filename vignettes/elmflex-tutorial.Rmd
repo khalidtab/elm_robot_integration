@@ -84,6 +84,12 @@ install.packages(c("httr2", "jsonlite", "shiny", "DT", "remotes"))
 remotes::install_github("khalidtab/elm_robot_integration")
 ```
 
+To upgrade later, install the new version the same way and then restart
+the bridge and the picker (`elmflex-service.sh restart`, or log out and
+in). A running R process keeps reading the old package files; once they
+are replaced it breaks, and the picker answers with an error page until it
+is restarted.
+
 Put the settings in `~/.Renviron`. You can open it with
 `usethis::edit_r_environ()`.
 
@@ -163,6 +169,23 @@ The sample sheet has the columns `elab_id`, `name` and `Well`, plus one
 column for each extra field of the samples. `protocol.comment()` and
 `protocol.pause()` messages turn into steps in the experiment (section 6),
 so use them to mark the milestones of a run.
+
+**Reagents.** List what has to be prepared for a run in comment lines,
+one per reagent: name, volume per sample, volume per run (dead volume,
+priming) and, for reagents that are mixed first, the mix they are part
+of:
+
+```python
+# REAGENT: name | per sample | per run | part of
+# REAGENT: PCR buffer (10x) | 2.5 uL | | Master mix
+# REAGENT: Polymerase | volume * 0.02 uL | | Master mix
+# REAGENT: Wash buffer | 200 uL | 2 mL
+```
+
+Volumes are in uL or mL and can use the protocol's runtime parameters
+with `+ - * /` and brackets (`volume * 0.02 uL` takes the experiment's
+*volume*). The imported protocol Resource lists the reagents, and each
+run gets a **reagent prep sheet** (section 7).
 
 ## 3. Start the bridge
 
@@ -448,6 +471,30 @@ racks full, samples in the right wells, trash empty, door closed). The
 layout comes from the robot's analysis, or from the protocol code when
 there is no analysis.
 
+**The reagent prep sheet.** When the protocol lists its reagents (section
+2), the experiment gets a *Reagent prep* table: each reagent per sample
+and in total for this run's samples, with 10% extra
+(`bridge_config(reagent_overage = 0.1)`), and each mix's total and
+recipe. `experiment_<id>_reagent_prep.html` is the same as a printable
+checklist, and an unticked step *Reagents prepared* is added. A volume
+that can't be worked out (say a parameter the experiment doesn't have)
+is a warning in the checks, not a stop. In R:
+
+```{r}
+reagent_plan(read_reagents("pcr.py"), n_samples = 24, params = list(volume = 20))
+```
+
+**Expected run time.** The experiment also says how long the run should
+take, in the body and in the *Expected run time (min)* field. Until a
+protocol has run twice, this is worked out from the robot's plan (each
+command at a typical speed, plus delays and module holds); after that,
+from the seconds per step of its last 10 successful runs. While the run
+goes, the *Progress* field shows "Waiting for Play", then
+"45% done, about 8 min left" (from the actual pace once a few steps are
+done), then "Done" or where it stopped. It is written when the shown
+text changes, so it updates every 5% or minute. Turn it off with
+`bridge_config(progress = FALSE)`.
+
 ## 8. Custom labware library
 
 Custom labware definitions (the `.json` files made with the Opentrons
@@ -591,6 +638,32 @@ runs_summary(runs, "owner")      # per student
 runs_summary(runs, "protocol")   # per protocol
 ```
 
+### Class report
+
+For grading and lab records: a printable page per class or week with
+totals, a table per student (runs, succeeded, failed, stopped, failure
+rate, robot hours, tips), a table per protocol, consumables used, and
+every run with its student, experiment, outcome, run time, samples and
+errors.
+
+```{r}
+class_report(cfg, from = "2026-11-23", to = "2026-11-29",
+             students = read.csv("biol301.csv")$name,   # optional class list
+             title = "BIOL 301, week 3", pdf = TRUE)
+```
+
+Students on the list with no runs show with zeros. The page prints
+cleanly to PDF from the browser; `pdf = TRUE` writes the PDF directly
+when the pagedown package and Chrome are installed. Practice runs are
+left out unless the bridge is in practice mode (`practice = TRUE` to
+include them). The dashboard's *Class report* button gives the same for
+the dates and student picked there.
+
+The bridge also writes last week's report every Monday (first pass after
+06:00) into `cfg$report_dir`: the `elmflex-reports` folder in your home folder
+(on the robot Mac `~/Library/Application Support/elmflex/reports`), or
+`ELMFLEX_REPORT_DIR`. `report_dir = ""` turns this off.
+
 ## 14. The Flex equipment Resource
 
 The bridge keeps one Resource, *Opentrons Flex* in the *Equipment*
@@ -676,6 +749,9 @@ Every setting is an argument of `bridge_config()`.
 | `barcodes_field`, `sample_category` | Sample barcodes, Sample | Barcode list field; category for samples made from a plate layout |
 | `picker_url` | `ELMFLEX_PICKER_URL`, else http://localhost:3838 | Sample picker link in templates and the team announcement |
 | `capture_robot_runs` | `TRUE` | Experiments for runs started on the robot |
+| `progress` | `TRUE` | Expected run time and live Progress field |
+| `reagent_overage` | 0.1 | Extra on the reagent prep sheet |
+| `report_dir` | `ELMFLEX_REPORT_DIR`, else `~/elmflex-reports` | Weekly class report; `""` turns it off |
 
 For example, to run only the original bridge without the extra features:
 
@@ -787,6 +863,11 @@ Turn the opening at login off (or on again) with
 `elmflex-service.sh open-at-login off` (or `on`). More pages, such as the
 scheduler, can be added in `~/Library/Application Support/elmflex/flexlab.conf`
 (`EXTRA_URLS`).
+
+After installing a new version of elmflex by hand, restart the services
+(`elmflex-service.sh restart`): a running picker still uses the old
+version's files and shows an error page until it is restarted.
+`install-bridge.sh` does this itself.
 
 ## 19. Backups and restore
 

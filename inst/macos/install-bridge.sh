@@ -53,6 +53,11 @@ else
   "$RSCRIPT" -e 'remotes::install_github("khalidtab/elm_robot_integration", upgrade = "never")'
 fi
 "$RSCRIPT" -e 'cat("elmflex", as.character(packageVersion("elmflex")), "installed\n")'
+# Running services still hold the old package's files open (the picker
+# then answers HTTP 500): restart any that are loaded.
+for l in org.elmflex.bridge org.elmflex.picker; do
+  launchctl print "gui/$(id -u)/$l" >/dev/null 2>&1 && launchctl kickstart -k "gui/$(id -u)/$l" && echo "Restarted $l" || true
+done
 
 # ---- settings in ~/.Renviron ---------------------------------------------
 touch "$RENV"
