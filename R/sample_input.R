@@ -20,7 +20,7 @@ layout_names <- list(
 # Micro signs (either code point) become "u", byte-wise so it works in any
 # locale.
 norm_header <- function(x) {
-  x <- gsub("\xc2\xb5|\xce\xbc", "u", enc2utf8(as.character(x)), useBytes = TRUE)
+  x <- gsub("\xc2\xb5|\xce\xbc", "u", as.character(x), useBytes = TRUE)
   gsub("\\s+", " ", trimws(tolower(iconv(x, "UTF-8", "ASCII", sub = ""))))
 }
 

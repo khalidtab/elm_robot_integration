@@ -191,6 +191,7 @@ protocol_info <- function(file, analysis = NULL) {
     labware = df(labware, c("slot", "loadName", "displayName")),
     modules = df(with_slot(mods), c("slot", "model")),
     params = analysis$runTimeParameters %||% list(),
+    reagents = tryCatch(read_reagents(file), error = function(e) NULL),
     # Deck not known yet: the App can't analyse without a sample sheet.
     deck_pending = !identical(state, "ok")
   )
@@ -315,6 +316,9 @@ protocol_body <- function(info, history = character()) {
     if (!is.na(info$api_level %||% NA)) paste0(", API level ", html_escape(info$api_level)), ".</p>",
     protocol_deck_html(info),
     "<h3>Runtime parameters</h3>", tbl(ptab, names(ptab)),
+    if (NROW(info$reagents)) paste0("<h3>Reagents</h3><p>Volumes per sample and per run; each experiment gets a ",
+                                    "reagent prep sheet with the totals.</p>",
+                                    tbl(info$reagents, c("Reagent", "Per sample", "Per run", "Part of"))),
     versions_heading, paste(history, collapse = "")
   )
 }

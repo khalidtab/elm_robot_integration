@@ -5,6 +5,7 @@
 # the "Flex run" fields of the experiments instead.
 library(shiny)
 library(elmflex)
+`%||%` <- function(x, y) if (is.null(x)) y else x
 
 log_path <- Sys.getenv("ELMFLEX_RUN_LOG")
 if (!nzchar(log_path)) {
@@ -39,7 +40,8 @@ ui <- fluidPage(
     column(3, selectInput("owner", "Student", choices = "All")),
     column(3, selectInput("protocol", "Protocol", choices = "All")),
     column(3, checkboxInput("practice", "Include practice runs", FALSE),
-           actionButton("rebuild", "Rebuild from eLabFTW"))
+           actionButton("rebuild", "Rebuild from eLabFTW"),
+           downloadButton("report", "Class report"))
   ),
   fluidRow(column(12, uiOutput("tiles"))),
   fluidRow(
@@ -126,6 +128,17 @@ server <- function(input, output, session) {
     bars(if (nrow(r)) tapply(r$tips, week(r), sum, na.rm = TRUE) else integer(),
          "Tips per week (year-week)", "Tips", horiz = FALSE)
   })
+  # The class report for the dates and student picked above (print it to
+  # PDF from the browser).
+  output$report <- downloadHandler(
+    filename = function() sprintf("flex_report_%s_to_%s.html", input$dates[1], input$dates[2]),
+    content = function(file) {
+      rcfg <- cfg %||% list(report_dir = tempdir())
+      class_report(rcfg, from = input$dates[1], to = input$dates[2],
+                   students = if (identical(input$owner, "All")) NULL else input$owner,
+                   practice = isTRUE(input$practice), runs = runs(), file = file)
+    }
+  )
   output$table <- renderTable({
     r <- shown()
     if (!nrow(r)) return(NULL)

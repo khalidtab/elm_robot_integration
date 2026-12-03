@@ -36,7 +36,7 @@
 #' @param practice Also add the practice protocol and samples.
 #' @param n_practice How many ordinary practice samples.
 #' @return A data frame of what was checked (`what`, `name`, `id`,
-#'   `action`: "exists" or "created"), invisibly; it is also printed.
+#'   `action`: "exists", "created" or "updated"), invisibly; it is also printed.
 #' @export
 elab_setup <- function(cfg = practice_config(), sample_category = "Sample", practice = TRUE,
                        n_practice = 3) {
@@ -77,9 +77,10 @@ elab_setup <- function(cfg = practice_config(), sample_category = "Sample", prac
     name <- source_protocol_name(file.path(dir, "sample_transfer.py"))
     prot <- Filter(function(i) identical(i$title, name), elab_items_in_category(cfg, cfg$protocol_category))
     if (length(prot)) {
-      note("protocol", name, prot[[1]]$id, if (nrow(done)) "created" else "exists")
+      act <- if (nrow(done)) done$action[1] else "exists"
+      note("protocol", name, prot[[1]]$id, act)
       tid <- protocol_template_id(cfg, prot[[1]]$id)
-      if (!is.na(tid)) note("template", paste0("Flex: ", name), tid, if (nrow(done)) "created" else "exists")
+      if (!is.na(tid)) note("template", paste0("Flex: ", name), tid, act)
       # An example plate layout students download from the practice
       # protocol and attach to their experiment.
       ups <- tryCatch(elab_uploads(cfg, "items", prot[[1]]$id, current = TRUE), error = function(e) list())
