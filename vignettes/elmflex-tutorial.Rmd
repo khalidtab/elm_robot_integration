@@ -633,7 +633,154 @@ bridge_run(bridge_config(sync_protocols = FALSE, equipment = FALSE,
                          run_record = FALSE, output_files = FALSE))
 ```
 
-## 17. Not yet checked against real systems
+## 17. Student accounts from a class list
+
+Make a CSV with one student per row. Column names are matched loosely
+(`First name`, `Last name` or `Surname`, `Email`); other columns, such as
+a student number, are ignored. A class list exported from the course
+system usually works as it is.
+
+```
+First name,Last name,Email
+Grace,Hopper,grace.hopper@university.ca
+Ada,Lovelace,ada.lovelace@university.ca
+```
+
+First see what would happen. A dry run only reads eLabFTW:
+
+```{r}
+class_accounts("BIOL301_class_list.csv")
+#> Dry run for team 'Default team' (id 1):
+#>  would create  exists  skipped
+#>            24       1        1
+#>  firstname lastname         email                              action
+#>   Rosalind Franklin rosalind@uni   skipped: email missing or not valid
+```
+
+Then create the accounts. `valid_until` makes them stop working at the end
+of term:
+
+```{r}
+class_accounts("BIOL301_class_list.csv", dry_run = FALSE, valid_until = "2027-04-30")
+```
+
+* New students become ordinary users (not admins) of the team the bridge's
+  API key belongs to, which is the team that has the Flex statuses,
+  protocols and templates. Pass `team = "..."` to use another team.
+* A student who already has an account is added to the team if needed.
+  Their password is not changed. Running it again is safe.
+* eLabFTW on the robot Mac cannot send email, so each new account gets a
+  temporary password. They are saved next to the class list as a CSV and
+  an HTML page of slips to print and cut, both readable only by you. Hand
+  out the slips, ask students to change their password (User panel >
+  Account), then delete both files.
+* Creating accounts needs a Sysadmin's API key (the first account made on
+  a fresh eLabFTW is the Sysadmin).
+
+## 18. Is the Flex ready? Health indicator
+
+On the robot Mac, run once after `install-bridge.sh`:
+
+```
+bash install-health.sh
+```
+
+Every minute a background check (LaunchAgent `org.elmflex.health`) looks
+at:
+
+| Check | Red | Yellow |
+|---|---|---|
+| bridge | no finished pass for 5 minutes | the last pass failed |
+| eLabFTW | not answering | |
+| picker | | not answering (when the picker service is installed) |
+| backup | | last backup failed, or none for 36 hours |
+| disk | | under 10 GB free |
+| robot | (information only: a switched-off Flex is normal) | |
+
+The result shows as a dot in the menu bar (green "Flex ready", yellow
+"Flex: check", red "Flex NOT READY") with each check in its menu, plus
+Restart bridge, Back up now and the logs. The icon uses
+[SwiftBar](https://swiftbar.app), a small free menu-bar app that the
+script installs with Homebrew (or tells you where to download it).
+
+When the bridge is down, students see it in eLabFTW too: a warning banner
+on every page of the team ("The Opentrons Flex bridge is not running ...
+do not start a Flex run"), and a *Bridge* field on the Opentrons Flex
+equipment Resource. It is the team announcement (Admin panel > Team), so
+an announcement you had there is put back when the bridge returns. macOS
+also shows a notification. Nothing is written to eLabFTW while the state
+stays the same.
+
+From R:
+
+```{r}
+elmflex_health(dir = "~/Library/Application Support/elmflex")$checks
+```
+
+Settings: `ELMFLEX_STALE_AFTER` (seconds, default 300) and
+`ELMFLEX_PICKER_URL` in `~/.Renviron`.
+
+## 19. Backups and restore
+
+On the robot Mac, run once:
+
+```
+bash install-backup.sh
+```
+
+It asks where backups go (default `~/elmflex-backups`; better an external
+drive under `/Volumes/...` or a mounted network share, since a copy on the
+same disk does not survive losing the Mac), how long to keep them
+(30 days, always at least 7) and when to run (02:30). Then it makes a
+first backup and tests that it restores.
+
+Each night `backup-elabftw.sh` writes a dated folder with:
+
+* `db.sql.gz`, the whole eLabFTW database;
+* `uploads/`, every attached file. Files that did not change are hard
+  links to the previous night's copy, so they take no extra space;
+* `config/`, eLabFTW's `.env` (its `SECRET_KEY` is needed to restore) and
+  `docker-compose.yml`;
+* `elmflex/`, the bridge's state, run log and `~/.Renviron`;
+* `SHA256SUMS` and `counts.txt` (how many experiments, items, users and
+  uploads), checked by every restore.
+
+Backups hold secret keys, so keep the drive or share private. If the Mac
+was asleep at backup time, the backup runs when it wakes. If the drive is
+not plugged in, the backup fails, macOS shows a notification and the
+menu-bar icon turns yellow.
+
+Every Sunday the backup is followed by a **restore test**: the database is
+loaded into a throwaway MySQL container, the counts are compared and every
+file the database mentions is looked for in the backup. eLabFTW itself is
+not touched. You can run it any time:
+
+```
+~/Library/Application\ Support/elmflex/restore-elabftw.sh --list
+~/Library/Application\ Support/elmflex/restore-elabftw.sh --test            # newest backup
+~/Library/Application\ Support/elmflex/restore-elabftw.sh --test <folder>
+```
+
+To restore (for example after a mistake, or on a new Mac after
+`install-elabftw.sh`):
+
+```
+~/Library/Application\ Support/elmflex/restore-elabftw.sh <backup folder>
+```
+
+It asks you to type RESTORE, first backs up the current state (so a
+restore can be undone), checks the checksums, stops eLabFTW, loads the
+database, moves the current uploads aside to
+`data/uploads.before-restore-<time>` and copies the backup's in, puts the
+old `.env` back on a new Mac, and starts eLabFTW. Then restart the bridge
+(`elmflex-service.sh restart`).
+
+Backup, restore test and a full restore were run against eLabFTW 6.1.1
+(MySQL 8.4) in Docker. If a backup to an external drive or share fails
+with "Operation not permitted", give `/bin/bash` Full Disk Access in
+System Settings > Privacy & Security.
+
+## 20. Not yet checked against real systems
 
 The package is tested end to end against in-memory copies of both APIs.
 The core bridge has also been run against eLabFTW 6.1.1. The calls below

@@ -76,6 +76,17 @@ all be set up and rehearsed before the robot arrives.
    `~/Library/Application\ Support/elmflex/elmflex-service.sh robot <address>`
    (the address is in the Opentrons App). `elmflex-service.sh practice`
    switches back.
+5. **Health indicator**: `bash inst/macos/install-health.sh`. A menu-bar
+   dot (green / yellow / red, via SwiftBar) shows whether the bridge,
+   picker, eLabFTW and backups are fine; while the bridge is down every
+   eLabFTW page of the team shows a warning banner.
+6. **Nightly backups**: `bash inst/macos/install-backup.sh`. Dumps the
+   database and copies uploads and settings to a folder, drive or share,
+   keeps 30 days, tests a restore every Sunday;
+   `restore-elabftw.sh` restores.
+
+Student accounts from a class list CSV: `class_accounts("class.csv")`
+(dry run), then `class_accounts("class.csv", dry_run = FALSE)`.
 
 `elab_setup()` can also be run on its own: it creates the statuses,
 categories, the bookable *Opentrons Flex* equipment item and the practice

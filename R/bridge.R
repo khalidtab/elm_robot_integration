@@ -367,7 +367,12 @@ bridge_run <- function(cfg = bridge_config(), every = 15, simulator = NULL, tick
   loop <- function() {
     i <- 0
     repeat {
-      tryCatch(bridge_tick(cfg), error = function(e) message("Pass failed: ", conditionMessage(e)))
+      err <- tryCatch({ bridge_tick(cfg); "" }, error = function(e) {
+        message("Pass failed: ", conditionMessage(e))
+        conditionMessage(e)
+      })
+      # Read by the health check (elmflex_health()).
+      write_heartbeat(cfg, ok = !nzchar(err), error = err)
       i <- i + 1
       if (i >= ticks) break
       Sys.sleep(every)
