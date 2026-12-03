@@ -66,7 +66,7 @@ test_that("health shows a banner while the bridge is down and puts the old one b
   beat(cfg, 600)
   r <- h()
   expect_equal(r$overall, "down")
-  expect_match(w$team$announcement, "^Flex bridge NOT running since .*\nLab meeting Friday$")
+  expect_match(w$team$announcement, "^Flex bridge NOT running since .*Flex run\\. \\| Lab meeting Friday$")
   expect_match(extra_fields(w$item$metadata)$Bridge, "^NOT RUNNING since")
   expect_match(readLines(file.path(dir, "menubar.txt"), encoding = "UTF-8")[1], "NOT READY")
   n <- w$writes
@@ -87,10 +87,10 @@ test_that("only the warning line is removed, whatever else changed meanwhile", {
   dir <- tempfile(); dir.create(dir)
   beat(cfg, 600)
   suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
-  w$team$announcement <- paste0(w$team$announcement, "\nRobot booked all day Tuesday")
+  w$team$announcement <- paste0(w$team$announcement, " Robot booked all day Tuesday.")
   beat(cfg, 1)
   suppressMessages(elmflex_health(cfg, dir = dir, picker_url = "", notify = FALSE))
-  expect_equal(w$team$announcement, "Lab meeting Friday\nRobot booked all day Tuesday")
+  expect_equal(w$team$announcement, "Lab meeting Friday Robot booked all day Tuesday.")
 })
 
 test_that("failed passes, eLabFTW down and old backups are reported", {

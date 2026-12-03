@@ -166,8 +166,9 @@ update_banner <- function(cfg, res, bridge_down) {
       team <- elab_json(elab_req(cfg, "teams", "current"))
       old <- drop_banner(team$announcement %||% "")
       warn <- banner_text(res$bridge_down_since)
-      rest <- if (nzchar(old)) substr(old, 1, max(0L, announcement_max - nchar(warn) - 1L)) else ""
-      new <- paste(c(warn, if (nzchar(rest)) rest), collapse = "\n")
+      rest <- if (nzchar(old)) substr(old, 1, max(0L, announcement_max - nchar(warn) - 3L)) else ""
+      # eLabFTW shows the announcement on one line, so " | " separates.
+      new <- paste(c(warn, if (nzchar(rest)) rest), collapse = " | ")
       elab_patch(cfg, "teams", "current", fields = list(announcement = new))
       res$banner_on <- TRUE
       res$banner_text <- new
@@ -193,6 +194,7 @@ update_banner <- function(cfg, res, bridge_down) {
 }
 
 drop_banner <- function(text) {
+  text <- gsub("Flex bridge NOT running since [^|\n]*Do not start a Flex run\\.( \\| )?", "", text)
   lines <- strsplit(text, "\n", fixed = TRUE)[[1]]
   paste(lines[!grepl(banner_key, lines, fixed = TRUE)], collapse = "\n")
 }
