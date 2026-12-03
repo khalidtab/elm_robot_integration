@@ -60,7 +60,8 @@
 #'   sheet (see [reagent_plan()]); 0.1 makes 10\% more.
 #' @param report_dir Folder for the weekly class report (see
 #'   [class_report()]); `""` turns the weekly report off. Default from
-#'   `ELMFLEX_REPORT_DIR`, else a `reports` folder next to `state_file`.
+#'   `ELMFLEX_REPORT_DIR`, else `~/elmflex-reports` (a `reports` folder
+#'   next to `state_file` when that is an absolute path elsewhere).
 #' @param capture_robot_runs Give runs started on the robot (touchscreen or
 #'   Opentrons App) an eLabFTW experiment and follow them (see
 #'   [bridge_capture()]).
@@ -138,7 +139,7 @@ bridge_config <- function(elab_url = Sys.getenv("ELABFTW_URL"),
                           capture_robot_runs = TRUE,
                           progress = TRUE,
                           reagent_overage = 0.1,
-                          report_dir = Sys.getenv("ELMFLEX_REPORT_DIR", sub("[^/\\\\]*$", "reports", state_file)),
+                          report_dir = Sys.getenv("ELMFLEX_REPORT_DIR", default_report_dir(state_file)),
                           picker_url = Sys.getenv("ELMFLEX_PICKER_URL", "http://localhost:3838"),
                           verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
                           status_fix = "Need to be redone",
@@ -231,4 +232,14 @@ print.elmflex_config <- function(x, ...) {
   cat("<elmflex_config>\n")
   utils::str(unclass(x), give.head = FALSE)
   invisible(x)
+}
+
+# Reports go in ~/elmflex-reports, not wherever R happened to start. A
+# state file given with a full path (tests, a second bridge) keeps its
+# reports next to it.
+default_report_dir <- function(state_file) {
+  if (grepl("^(/|~|[A-Za-z]:)", state_file) && !startsWith(path.expand(state_file), path.expand("~/"))) {
+    return(sub("[^/\\\\]*$", "reports", state_file))
+  }
+  path.expand("~/elmflex-reports")
 }

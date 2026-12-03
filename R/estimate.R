@@ -63,6 +63,12 @@ format_minutes <- function(secs) {
   if (m < 1) "less than a minute" else if (m < 90) sprintf("%d min", round(m)) else sprintf("%.1f h", m / 60)
 }
 
+# "about 8 min", but "less than a minute" on its own.
+about_minutes <- function(secs) {
+  m <- format_minutes(secs)
+  if (m %in% c("less than a minute", "unknown")) m else paste("about", m)
+}
+
 estimate_html <- function(est) {
   if (is.null(est) || !est$steps) return("")
   how <- if (identical(est$method, "history")) {
@@ -70,8 +76,8 @@ estimate_html <- function(est) {
   } else {
     "from the robot's plan; it gets more accurate after a few runs of this protocol"
   }
-  log_line(sprintf("Expected run time: about %s (%d steps, %s). Follow the progress in the Progress field above.",
-                   format_minutes(est$seconds), est$steps, how))
+  log_line(sprintf("Expected run time: %s (%d steps, %s). Follow the progress in the Progress field above.",
+                   about_minutes(est$seconds), est$steps, how))
 }
 
 #' Progress of a run, as text
@@ -85,7 +91,7 @@ progress_text <- function(done, total, expected_seconds, elapsed = NA) {
   if (!is.finite(total) || total <= 0) return(NA_character_)
   frac <- min(done / total, 0.99)
   left <- if (is.finite(elapsed) && done >= 5) elapsed / done * max(total - done, 0) else expected_seconds * (1 - frac)
-  sprintf("%d%% done, about %s left", floor(100 * frac), format_minutes(left))
+  sprintf("%d%% done, %s left", floor(100 * frac), about_minutes(left))
 }
 
 # Write the Progress field when the shown text changes (whole 5% steps and
@@ -98,7 +104,7 @@ update_progress <- function(cfg, exp_id, st, run) {
     switch(run$status, succeeded = "Done", sprintf("%s at %d%%", tools::toTitleCase(run$status),
                                                    floor(100 * min(st$done / st$expected_steps, 1))))
   } else if (!isTRUE(st$started) && !identical(run$status, "running")) {
-    sprintf("Waiting for Play; about %s once started", format_minutes(st$expected_seconds))
+    sprintf("Waiting for Play; %s once started", about_minutes(st$expected_seconds))
   } else {
     pct <- 5 * floor(20 * min(st$done / st$expected_steps, 0.99))
     sprintf("%s%s", sub("^\\d+%", paste0(pct, "%"), progress_text(st$done, st$expected_steps, st$expected_seconds, elapsed)),

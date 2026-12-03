@@ -27,7 +27,9 @@ test_that("estimate_run uses typical step times, then earlier runs", {
 
   expect_equal(progress_text(0, 100, 600), "0% done, about 10 min left")
   expect_equal(progress_text(50, 100, 600, elapsed = 120), "50% done, about 2 min left")
-  expect_equal(progress_text(100, 100, 600, elapsed = 600), "99% done, about less than a minute left")
+  expect_equal(progress_text(100, 100, 600, elapsed = 600), "99% done, less than a minute left")
+  expect_equal(about_minutes(30), "less than a minute")
+  expect_equal(about_minutes(600), "about 10 min")
   expect_true(is.na(progress_text(1, 0, 10)))
 })
 
@@ -75,7 +77,7 @@ test_that("a practice run gets a reagent prep sheet, an expected time and live p
 
   s$at(15)
   suppressMessages(bridge_tick(cfg))
-  expect_match(fields_of(w)[["Progress"]], "^\\d+% done, about .* left$")
+  expect_match(fields_of(w)[["Progress"]], "^\\d+% done, (about .*|less than a minute) left$")
   s$at(500)
   suppressMessages(bridge_tick(cfg))
   expect_equal(w$experiments[["100"]]$status_title, "Success")
@@ -138,6 +140,9 @@ test_that("the weekly report is written once a week, for last week", {
   st <- suppressMessages(weekly_report(cfg, st, as.POSIXct("2026-12-07 05:00:00"))) # Monday before 6
   expect_false(dir.exists(cfg$report_dir))
   expect_equal(weekly_report(test_cfg(report_dir = ""), list())$.meta, NULL)
+  expect_equal(default_report_dir("bridge_state.rds"), path.expand("~/elmflex-reports"))
+  expect_equal(default_report_dir("~/x/bridge_state.rds"), path.expand("~/elmflex-reports"))
+  expect_equal(default_report_dir("/srv/flex/bridge_state.rds"), "/srv/flex/reports")
 })
 
 test_that("a run log from an older version gets the new columns", {

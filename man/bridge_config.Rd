@@ -39,8 +39,7 @@ bridge_config(
   capture_robot_runs = TRUE,
   progress = TRUE,
   reagent_overage = 0.1,
-  report_dir = Sys.getenv("ELMFLEX_REPORT_DIR", sub("[^/\\\\\\\\]*$", "reports",
-    state_file)),
+  report_dir = Sys.getenv("ELMFLEX_REPORT_DIR", default_report_dir(state_file)),
   picker_url = Sys.getenv("ELMFLEX_PICKER_URL", "http://localhost:3838"),
   verify_ssl = Sys.getenv("ELABFTW_VERIFY_SSL", "true") != "false",
   status_fix = "Need to be redone",
@@ -155,7 +154,8 @@ sheet (see [reagent_plan()]); 0.1 makes 10\% more.}
 
 \item{report_dir}{Folder for the weekly class report (see
 [class_report()]); `""` turns the weekly report off. Default from
-`ELMFLEX_REPORT_DIR`, else a `reports` folder next to `state_file`.}
+`ELMFLEX_REPORT_DIR`, else `~/elmflex-reports` (a `reports` folder
+next to `state_file` when that is an absolute path elsewhere).}
 
 \item{picker_url}{Address of the always-on sample picker (see
 [run_picker()]), linked from Flex templates and the team announcement

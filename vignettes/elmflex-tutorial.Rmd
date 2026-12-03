@@ -84,6 +84,12 @@ install.packages(c("httr2", "jsonlite", "shiny", "DT", "remotes"))
 remotes::install_github("khalidtab/elm_robot_integration")
 ```
 
+To upgrade later, install the new version the same way and then restart
+the bridge and the picker (`elmflex-service.sh restart`, or log out and
+in). A running R process keeps reading the old package files; once they
+are replaced it breaks, and the picker answers with an error page until it
+is restarted.
+
 Put the settings in `~/.Renviron`. You can open it with
 `usethis::edit_r_environ()`.
 
@@ -654,7 +660,7 @@ include them). The dashboard's *Class report* button gives the same for
 the dates and student picked there.
 
 The bridge also writes last week's report every Monday (first pass after
-06:00) into `cfg$report_dir`: the `reports` folder next to its state file
+06:00) into `cfg$report_dir`: the `elmflex-reports` folder in your home folder
 (on the robot Mac `~/Library/Application Support/elmflex/reports`), or
 `ELMFLEX_REPORT_DIR`. `report_dir = ""` turns this off.
 
@@ -745,7 +751,7 @@ Every setting is an argument of `bridge_config()`.
 | `capture_robot_runs` | `TRUE` | Experiments for runs started on the robot |
 | `progress` | `TRUE` | Expected run time and live Progress field |
 | `reagent_overage` | 0.1 | Extra on the reagent prep sheet |
-| `report_dir` | `ELMFLEX_REPORT_DIR`, else `reports` next to `state_file` | Weekly class report; `""` turns it off |
+| `report_dir` | `ELMFLEX_REPORT_DIR`, else `~/elmflex-reports` | Weekly class report; `""` turns it off |
 
 For example, to run only the original bridge without the extra features:
 

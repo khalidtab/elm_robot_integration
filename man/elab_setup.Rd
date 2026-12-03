@@ -23,7 +23,7 @@ is contacted.}
 }
 \value{
 A data frame of what was checked (`what`, `name`, `id`,
-  `action`: "exists" or "created"), invisibly; it is also printed.
+  `action`: "exists", "created" or "updated"), invisibly; it is also printed.
 }
 \description{
 Creates, when missing:
