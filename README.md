@@ -92,6 +92,9 @@ all be set up and rehearsed before the robot arrives.
    `~/Library/Application\ Support/elmflex/elmflex-service.sh robot <address>`
    (the address is in the Opentrons App). `elmflex-service.sh practice`
    switches back.
+   `install-bridge.sh` also sets up a **Flex Lab** icon (Desktop and Dock)
+   and opens eLabFTW and the picker in the browser after each login
+   (`elmflex-service.sh open-at-login off` turns that off).
 5. **Health indicator**: `bash inst/macos/install-health.sh`. A menu-bar
    dot (green / yellow / red, via SwiftBar) shows whether the bridge,
    picker, eLabFTW and backups are fine; while the bridge is down every

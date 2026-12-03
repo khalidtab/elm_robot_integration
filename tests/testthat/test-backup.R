@@ -1,12 +1,6 @@
 # The backup scripts, run against a stand-in `docker` command. The real
 # thing (mysqldump, restore into a throwaway MySQL, full restore) was run
 # against eLabFTW 6.1.1 in Docker; see the tutorial.
-backup_script <- function(name) {
-  p <- system.file("macos", name, package = "elmflex")
-  if (!nzchar(p)) p <- testthat::test_path("..", "..", "inst", "macos", name)
-  p
-}
-
 fake_docker_env <- function(up = TRUE) {
   root <- tempfile("bk-"); dir.create(root)
   bin <- file.path(root, "bin"); dir.create(bin)
@@ -37,11 +31,6 @@ run_sh <- function(env, script, args = character(), extra = character()) {
   out <- suppressWarnings(system2("env", c(shQuote(vars), "bash", shQuote(backup_script(script)), args),
                                   stdout = TRUE, stderr = TRUE))
   list(out = out, status = attr(out, "status") %||% 0L)
-}
-
-skip_if_no_bash <- function() {
-  testthat::skip_on_os("windows")
-  testthat::skip_if(Sys.which("bash") == "" || Sys.which("gzip") == "", "needs bash and gzip")
 }
 
 test_that("a backup holds the database, uploads, settings and checksums", {

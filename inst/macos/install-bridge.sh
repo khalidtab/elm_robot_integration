@@ -138,6 +138,10 @@ cp "$HERE/elmflex-service.sh" "$WORK_DIR/elmflex-service.sh"
 chmod +x "$WORK_DIR/elmflex-service.sh"
 
 sleep 5
+# eLabFTW and the picker open by themselves at login, plus a "Flex Lab"
+# shortcut on the Desktop and in the Dock; opens them now.
+bash "$HERE/install-flexlab.sh" || echo "(Could not set up the Flex Lab shortcut; run install-flexlab.sh later.)"
+
 MODE="robot at $(get FLEX_HOST)"
 [ "$(get FLEX_HOST)" = "simulator" ] && MODE="PRACTICE MODE (simulated robot)"
 cat <<MSG
@@ -145,7 +149,7 @@ cat <<MSG
 The bridge is running in the background: $MODE.
   Log:      $LOG_DIR/bridge.log
   Picker:   http://localhost:3838 (log: $LOG_DIR/picker.log)
-  Control:  "$WORK_DIR/elmflex-service.sh" status|log|restart|stop|start|practice|robot <address>|uninstall
+  Control:  "$WORK_DIR/elmflex-service.sh" status|log|restart|stop|start|practice|robot <address>|open|open-at-login on/off|uninstall
 
 Next, on this Mac:
   bash "$HERE/install-health.sh"   menu-bar icon and an eLabFTW banner if the bridge stops

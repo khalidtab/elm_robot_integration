@@ -8,6 +8,8 @@
 #   elmflex-service.sh stop | start      stop until next login / start again
 #   elmflex-service.sh practice          switch to the simulated robot
 #   elmflex-service.sh robot <address>   switch to the real Flex at <address>
+#   elmflex-service.sh open              open eLabFTW and the picker in the browser
+#   elmflex-service.sh open-at-login on|off   open them by themselves at login (default on)
 #   elmflex-service.sh uninstall         remove the service (keeps settings)
 set -euo pipefail
 LABEL="org.elmflex.bridge"
@@ -17,6 +19,7 @@ PLABEL="org.elmflex.picker"
 PPLIST="$HOME/Library/LaunchAgents/$PLABEL.plist"
 PLOG="$HOME/Library/Logs/elmflex/picker.log"
 RENV="$HOME/.Renviron"
+WORK="$HOME/Library/Application Support/elmflex"
 DOMAIN="gui/$(id -u)"
 
 set_host() {
@@ -66,9 +69,22 @@ case "${1:-status}" in
       echo "Warning: no answer from the Flex at $2:31950. Switching anyway; check the USB cable and address."
     fi
     set_host "$2"; restart; echo "Now using the Flex at $2." ;;
+  open) bash "$WORK/open-flex-lab.sh" ;;
+  open-at-login)
+    case "${2:-}" in
+      on|off) ;;
+      *) echo "Usage: $0 open-at-login on|off"; exit 1 ;;
+    esac
+    v=yes; [ "$2" = off ] && v=no
+    touch "$WORK/flexlab.conf"
+    grep -v -E '^OPEN_AT_LOGIN=' "$WORK/flexlab.conf" > "$WORK/flexlab.conf.tmp" || true
+    echo "OPEN_AT_LOGIN=$v" >> "$WORK/flexlab.conf.tmp"
+    mv "$WORK/flexlab.conf.tmp" "$WORK/flexlab.conf"
+    echo "eLabFTW and the picker will $([ "$v" = no ] && echo "no longer ")open by themselves at login." ;;
   uninstall)
     launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
     launchctl bootout "$DOMAIN/$PLABEL" 2>/dev/null || true
-    rm -f "$PLIST" "$PPLIST"; echo "Services removed. Settings in $RENV and logs in $LOG are kept." ;;
-  *) sed -n 2,12p "$0"; exit 1 ;;
+    rm -f "$PLIST" "$PPLIST" "$HOME/Library/LaunchAgents/org.elmflex.open.plist"
+    echo "Services removed. Settings in $RENV and logs in $LOG are kept." ;;
+  *) sed -n 2,14p "$0"; exit 1 ;;
 esac
