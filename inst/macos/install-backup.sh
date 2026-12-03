@@ -47,7 +47,7 @@ ask BACKUP_TIME "Time to back up each night (HH:MM)"
 ask ELABFTW_DIR "eLabFTW folder (from install-elabftw.sh)"
 [[ "$BACKUP_TIME" =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]] || die "Time must look like 02:30."
 HOUR=$((10#${BACKUP_TIME%%:*})); MINUTE=$((10#${BACKUP_TIME##*:}))
-[ -f "$ELABFTW_DIR/.env" ] || die "No eLabFTW install found in $ELABFTW_DIR (no .env)."
+[ -f "$ELABFTW_DIR/docker-compose.yml" ] || die "No eLabFTW install found in $ELABFTW_DIR (no docker-compose.yml)."
 case "$BACKUP_DEST" in
   "$ELABFTW_DIR"/*) die "Put backups outside the eLabFTW folder." ;;
 esac

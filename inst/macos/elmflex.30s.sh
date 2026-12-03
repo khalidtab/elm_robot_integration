@@ -9,7 +9,7 @@
 # SwiftBar (or xbar) menu-bar plugin, refreshed every 30 s. It only shows
 # what the health check (LaunchAgent org.elmflex.health) last wrote, and
 # warns when that check itself has stopped.
-DIR="$HOME/Library/Application Support/elmflex"
+DIR="${ELMFLEX_DIR:-$HOME/Library/Application Support/elmflex}"
 TXT="$DIR/menubar.txt"
 SVC="$DIR/elmflex-service.sh"
 LOGS="$HOME/Library/Logs/elmflex"

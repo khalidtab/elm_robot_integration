@@ -42,10 +42,40 @@ KEEP_DAYS="${_env_keep:-${KEEP_DAYS:-30}}"
 KEEP_MIN="${_env_min:-${KEEP_MIN:-7}}"
 TEST_WEEKDAY="${_env_wd:-${TEST_WEEKDAY:-7}}"
 ELABFTW_DIR="${_env_dir:-${ELABFTW_DIR:-$HOME/elabftw}}"
-MYSQL_CONTAINER="${ELMFLEX_MYSQL_CONTAINER:-elmflex-mysql}"
+MYSQL_CONTAINER="${ELMFLEX_MYSQL_CONTAINER:-${MYSQL_CONTAINER:-elmflex-mysql}}"
+WEB_CONTAINER="${ELMFLEX_WEB_CONTAINER:-${WEB_CONTAINER:-elmflex-elabftw}}"
+UPLOADS_DIR="${ELMFLEX_UPLOADS_DIR:-${UPLOADS_DIR:-}}"
 STATUS="$WORK_DIR/backup-status"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# Find eLabFTW's containers and uploads folder. The defaults match
+# install-elabftw.sh; another install (such as eLabFTW's own example
+# docker-compose.yml, with containers "mysql" and "elabftw") is found
+# through the compose file in ELABFTW_DIR. MYSQL_CONTAINER, WEB_CONTAINER
+# and UPLOADS_DIR in backup.conf override this.
+compose_container() { # service
+  [ -f "$ELABFTW_DIR/docker-compose.yml" ] || return 0
+  local id
+  id="$(cd "$ELABFTW_DIR" && docker compose ps -a -q "$1" 2>/dev/null | head -1)"
+  [ -n "$id" ] && docker inspect -f '{{.Name}}' "$id" 2>/dev/null | sed 's#^/##'
+}
+find_elabftw() {
+  local c d
+  if ! docker inspect "$MYSQL_CONTAINER" >/dev/null 2>&1; then
+    c="$(compose_container mysql)"; [ -n "$c" ] && MYSQL_CONTAINER="$c"
+  fi
+  if ! docker inspect "$WEB_CONTAINER" >/dev/null 2>&1; then
+    c="$(compose_container web)"; [ -n "$c" ] && WEB_CONTAINER="$c"
+  fi
+  if [ -z "$UPLOADS_DIR" ]; then
+    d="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/elabftw/uploads"}}{{.Source}}{{end}}{{end}}' "$WEB_CONTAINER" 2>/dev/null)"
+    for c in "$d" "$ELABFTW_DIR/data/uploads" "$ELABFTW_DIR/elabftw-data/uploads"; do
+      if [ -n "$c" ] && [ -d "$c" ]; then UPLOADS_DIR="$c"; break; fi
+    done
+    UPLOADS_DIR="${UPLOADS_DIR:-$ELABFTW_DIR/data/uploads}"
+  fi
+}
 
 say() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 set_status() { # key value
@@ -83,6 +113,7 @@ mkdir -p "$BACKUP_DEST" 2>/dev/null || fail "Cannot create $BACKUP_DEST."
 [ -w "$BACKUP_DEST" ] || fail "Cannot write to $BACKUP_DEST (if it is an external drive or share, give /bin/bash Full Disk Access in System Settings > Privacy & Security)."
 command -v docker >/dev/null || fail "Docker is not installed."
 docker info >/dev/null 2>&1 || fail "Docker is not running, so the database cannot be read. Open Docker Desktop."
+find_elabftw
 docker inspect -f '{{.State.Running}}' "$MYSQL_CONTAINER" 2>/dev/null | grep -q true || fail "The eLabFTW database container ($MYSQL_CONTAINER) is not running."
 
 NAME="elabftw-$(date '+%Y-%m-%d_%H%M%S')"
@@ -109,16 +140,16 @@ count() { docker exec "$MYSQL_CONTAINER" sh -c "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWOR
 say "Database: $(tr '\n' ' ' < "$PART/counts.txt")"
 
 say "Copying uploaded files"
-if [ -d "$ELABFTW_DIR/data/uploads" ]; then
+if [ -d "$UPLOADS_DIR" ]; then
   if command -v rsync >/dev/null; then
     LINK=()
     [ -n "$PREV" ] && [ -d "$PREV/uploads" ] && LINK=(--link-dest="$PREV/uploads")
-    rsync -a ${LINK[@]+"${LINK[@]}"} "$ELABFTW_DIR/data/uploads/" "$PART/uploads/" || fail "Copying uploads failed."
+    rsync -a ${LINK[@]+"${LINK[@]}"} "$UPLOADS_DIR/" "$PART/uploads/" || fail "Copying uploads failed."
   else
-    cp -Rp "$ELABFTW_DIR/data/uploads" "$PART/uploads" || fail "Copying uploads failed."
+    cp -Rp "$UPLOADS_DIR" "$PART/uploads" || fail "Copying uploads failed."
   fi
 else
-  say "No uploads folder at $ELABFTW_DIR/data/uploads (nothing uploaded yet?)"
+  say "No uploads folder at $UPLOADS_DIR (nothing uploaded yet?)"
   mkdir -p "$PART/uploads"
 fi
 

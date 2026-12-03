@@ -31,11 +31,40 @@ _env_dest="${BACKUP_DEST:-}"; _env_dir="${ELABFTW_DIR:-}"
 [ -f "$CONF" ] && . "$CONF"
 BACKUP_DEST="${_env_dest:-${BACKUP_DEST:-$HOME/elmflex-backups}}"
 ELABFTW_DIR="${_env_dir:-${ELABFTW_DIR:-$HOME/elabftw}}"
-MYSQL_CONTAINER="${ELMFLEX_MYSQL_CONTAINER:-elmflex-mysql}"
-WEB_CONTAINER="${ELMFLEX_WEB_CONTAINER:-elmflex-elabftw}"
+MYSQL_CONTAINER="${ELMFLEX_MYSQL_CONTAINER:-${MYSQL_CONTAINER:-elmflex-mysql}}"
+WEB_CONTAINER="${ELMFLEX_WEB_CONTAINER:-${WEB_CONTAINER:-elmflex-elabftw}}"
+UPLOADS_DIR="${ELMFLEX_UPLOADS_DIR:-${UPLOADS_DIR:-}}"
 MYSQL_IMAGE="${ELMFLEX_MYSQL_IMAGE:-mysql:8.4}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# Find eLabFTW's containers and uploads folder. The defaults match
+# install-elabftw.sh; another install (such as eLabFTW's own example
+# docker-compose.yml, with containers "mysql" and "elabftw") is found
+# through the compose file in ELABFTW_DIR. MYSQL_CONTAINER, WEB_CONTAINER
+# and UPLOADS_DIR in backup.conf override this.
+compose_container() { # service
+  [ -f "$ELABFTW_DIR/docker-compose.yml" ] || return 0
+  local id
+  id="$(cd "$ELABFTW_DIR" && docker compose ps -a -q "$1" 2>/dev/null | head -1)"
+  [ -n "$id" ] && docker inspect -f '{{.Name}}' "$id" 2>/dev/null | sed 's#^/##'
+}
+find_elabftw() {
+  local c d
+  if ! docker inspect "$MYSQL_CONTAINER" >/dev/null 2>&1; then
+    c="$(compose_container mysql)"; [ -n "$c" ] && MYSQL_CONTAINER="$c"
+  fi
+  if ! docker inspect "$WEB_CONTAINER" >/dev/null 2>&1; then
+    c="$(compose_container web)"; [ -n "$c" ] && WEB_CONTAINER="$c"
+  fi
+  if [ -z "$UPLOADS_DIR" ]; then
+    d="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/elabftw/uploads"}}{{.Source}}{{end}}{{end}}' "$WEB_CONTAINER" 2>/dev/null)"
+    for c in "$d" "$ELABFTW_DIR/data/uploads" "$ELABFTW_DIR/elabftw-data/uploads"; do
+      if [ -n "$c" ] && [ -d "$c" ]; then UPLOADS_DIR="$c"; break; fi
+    done
+    UPLOADS_DIR="${UPLOADS_DIR:-$ELABFTW_DIR/data/uploads}"
+  fi
+}
 
 say() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 die() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
@@ -66,6 +95,7 @@ BACKUP="${BACKUP:-$(ls -1d "$BACKUP_DEST"/elabftw-* 2>/dev/null | sort | tail -1
 BACKUP="$(cd "$BACKUP" && pwd)"
 [ -f "$BACKUP/db.sql.gz" ] || die "$BACKUP has no db.sql.gz: not an eLabFTW backup."
 command -v docker >/dev/null && docker info >/dev/null 2>&1 || die "Docker is not running. Open Docker Desktop."
+find_elabftw
 
 say "Checking $(basename "$BACKUP")"
 (cd "$BACKUP" && "${SHA[@]}" -c SHA256SUMS --quiet) || die "Checksums do not match: the backup is damaged. Try an older one (--list)."
@@ -176,21 +206,21 @@ docker exec "$MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -ur
 load_dump "$MYSQL_CONTAINER" || die "Loading the dump failed. Restore the safety backup made just now (--list)."
 
 say "Putting back uploaded files"
-mkdir -p "$ELABFTW_DIR/data"
-if [ -d "$ELABFTW_DIR/data/uploads" ]; then
-  mv "$ELABFTW_DIR/data/uploads" "$ELABFTW_DIR/data/uploads.before-restore-$STAMP"
-  say "(current uploads moved to data/uploads.before-restore-$STAMP; delete it once all is well)"
+mkdir -p "$(dirname "$UPLOADS_DIR")"
+if [ -d "$UPLOADS_DIR" ]; then
+  mv "$UPLOADS_DIR" "$UPLOADS_DIR.before-restore-$STAMP"
+  say "(current uploads moved to $UPLOADS_DIR.before-restore-$STAMP; delete it once all is well)"
 fi
 if command -v rsync >/dev/null; then
-  rsync -a "$BACKUP/uploads/" "$ELABFTW_DIR/data/uploads/"
+  rsync -a "$BACKUP/uploads/" "$UPLOADS_DIR/"
 else
-  cp -Rp "$BACKUP/uploads" "$ELABFTW_DIR/data/uploads"
+  cp -Rp "$BACKUP/uploads" "$UPLOADS_DIR"
 fi
 # Uploads must belong to the user eLabFTW runs as (this Mac's user).
 RUN_AS="$(grep -E '^RUN_AS=' "$ELABFTW_DIR/.env" 2>/dev/null | cut -d= -f2)"
-[ -n "$RUN_AS" ] && [ "$(id -u)" = 0 ] && chown -R "$RUN_AS" "$ELABFTW_DIR/data/uploads"
+[ -n "$RUN_AS" ] && [ "$(id -u)" = 0 ] && chown -R "$RUN_AS" "$UPLOADS_DIR"
 
-check_db "$MYSQL_CONTAINER" "$ELABFTW_DIR/data/uploads" || say "WARNING: the restored data does not match what the backup recorded (see above)."
+check_db "$MYSQL_CONTAINER" "$UPLOADS_DIR" || say "WARNING: the restored data does not match what the backup recorded (see above)."
 
 trap - EXIT
 say "Starting eLabFTW"
